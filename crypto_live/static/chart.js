@@ -101,4 +101,78 @@ const CHART = {
     svg.addEventListener("pointerdown", show);
     svg.addEventListener("pointerleave", hide);
   },
+
+  /** 일봉 그래프: 봉 + 60일 평균(±band 띠) + 거래대금 + 내가 누른 날(핀) + 사고판 날(세모).
+   * bars: [날짜, 시가, 고가, 저가, 종가, 거래대금(억), 평균|null]. readout: 가리킨 날의 숫자를 적을 요소. */
+  candles(el, o) {
+    el._candles = o;
+    if (!this.observers.has(el)) {
+      const ro = new ResizeObserver(() => el._candles && this.drawCandles(el, el._candles));
+      ro.observe(el);
+      this.observers.set(el, ro);
+    }
+    this.drawCandles(el, o);
+  },
+
+  drawCandles(el, o) {
+    const bars = o.bars, n = bars.length;
+    if (!n) { el.innerHTML = `<p class="empty chart-empty">가격 자료가 없어요</p>`; return; }
+    const W = Math.max(280, el.clientWidth || 600), H = Math.max(260, el.clientHeight || 380), T = 24, B = 24, VOL = 46, GAP = 10;
+    const mas = bars.filter((b) => b[6] != null);
+    let lo = Math.min(...bars.map((b) => b[3]), ...mas.map((b) => b[6] * (1 - o.band)));
+    let hi = Math.max(...bars.map((b) => b[2]), ...mas.map((b) => b[6] * (1 + o.band)));
+    const pad = (hi - lo) * 0.04 || hi * 0.01; lo -= pad; hi += pad;
+    const step = this.niceStep((hi - lo) / 5), labels = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) labels.push(v);
+    const short = (v) => (v >= 1e6 ? `${(v / 1e4).toLocaleString("ko-KR", { maximumFractionDigits: 0 })}만` : v.toLocaleString("ko-KR", { maximumFractionDigits: step >= 1 ? 0 : 2 }));
+    const R = 12 + Math.max(...labels.map((v) => short(v).length)) * 7.4, L = 4, pb = H - B - VOL - GAP;
+    const slot = (W - L - R) / n, X = (i) => L + slot * (i + 0.5), Y = (p) => T + (pb - T) * (hi - p) / (hi - lo);
+    const vmax = Math.max(...bars.map((b) => b[5])) || 1, bw = Math.max(1.5, Math.min(14, slot * 0.66));
+    let g = "";
+    for (const v of labels) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${W - R + 8}" y="${Y(v) + 4}">${short(v)}</text>`;
+    const run = bars.map((b, i) => [i, b[6]]).filter((p) => p[1] != null);
+    if (run.length > 1) {
+      const line = (k) => run.map(([i, m]) => `${X(i).toFixed(1)},${Y(m * k).toFixed(1)}`);
+      g += `<polygon class="zone" points="${line(1 + o.band).concat(line(1 - o.band).reverse()).join(" ")}"/>`;
+    }
+    let lastX = -99, month = "";
+    bars.forEach((b, i) => {
+      const x = X(i), up = b[4] >= b[1], c = up ? "up" : "down", top = Y(Math.max(b[1], b[4])), h = Math.max(1, Math.abs(Y(b[1]) - Y(b[4])));
+      const vh = VOL * b[5] / vmax;
+      g += `<g class="bar-${c}${o.openBar && i === n - 1 ? " now" : ""}"><line x1="${x}" x2="${x}" y1="${Y(b[2])}" y2="${Y(b[3])}"/><rect x="${x - bw / 2}" y="${top}" width="${bw}" height="${h}"/><rect class="vol" x="${x - bw / 2}" y="${H - B - vh}" width="${bw}" height="${vh}"/></g>`;
+      const m = b[0].slice(0, 7), want = n <= 45 ? i % 7 === 3 : m !== month;
+      if (want && i > 0 && x - lastX > 52 && x < W - R - 14) { g += `<text x="${x}" y="${H - 7}" text-anchor="middle">${n <= 45 ? `${+b[0].slice(5, 7)}/${+b[0].slice(8)}` : `${+b[0].slice(5, 7)}월`}</text>`; lastX = x; }
+      month = m;
+    });
+    if (run.length > 1) g += `<polyline class="ma" points="${run.map(([i, m]) => `${X(i).toFixed(1)},${Y(m).toFixed(1)}`).join(" ")}"/>`;
+    const at = Object.fromEntries(bars.map((b, i) => [b[0], i]));
+    for (const m of o.marks || []) {
+      const i = at[m.date];
+      if (i != null) g += `<g class="pin" data-a="${m.action}"><line x1="${X(i)}" x2="${X(i)}" y1="${T - 6}" y2="${pb}"/><circle cx="${X(i)}" cy="${T - 10}" r="6"/></g>`;
+    }
+    for (const t of o.trades || []) {
+      const i = at[t.date];
+      if (i == null) continue;
+      const x = X(i), y = t.side === "buy" ? Y(bars[i][3]) + 6 : Y(bars[i][2]) - 6, s = t.side === "buy" ? 1 : -1;
+      g += `<path class="fill-${t.side}" d="M${x} ${y}l6 ${9 * s}h-12z"/>`;
+    }
+    g += `<line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${g}</svg>`;
+    const svg = el.firstChild, cross = svg.querySelector(".cross");
+    const say = (i) => {
+      const b = bars[i], prev = i ? bars[i - 1][4] : b[1], ch = (b[4] / prev - 1) * 100, mark = (o.marks || []).filter((m) => m.date === b[0]).pop();
+      const cell = (k, v) => `<span>${k} <b>${v}</b></span>`;
+      o.readout.innerHTML = `<b>${+b[0].slice(5, 7)}월 ${+b[0].slice(8)}일${o.openBar && i === n - 1 ? " (진행 중)" : ""}</b>${cell("종가", o.fmt(b[4]))}<span data-dir="${ch > 0 ? "up" : ch < 0 ? "down" : "flat"}"><b>${ch > 0 ? "+" : ""}${ch.toFixed(1)}%</b></span>${
+        cell("60일 평균", b[6] == null ? "—" : o.fmt(b[6]))}${cell("거래대금", `${Math.round(b[5]).toLocaleString("ko-KR")}억`)}`;
+      if (mark && mark.reason) { const s = document.createElement("span"); s.className = "mark-why"; s.textContent = `내 이유: ${mark.reason}`; o.readout.append(s); }
+    };
+    say(n - 1);
+    const show = (ev) => {
+      const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor(((ev.clientX - r.left) * (W / r.width) - L) / slot)));
+      cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible"); say(i);
+    };
+    svg.addEventListener("pointermove", show);
+    svg.addEventListener("pointerdown", show);
+    svg.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); say(n - 1); });
+  },
 };

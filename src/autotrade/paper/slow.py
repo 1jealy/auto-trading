@@ -340,6 +340,72 @@ def with_overrides(prices: Prices, events: list[tuple[float, str, int]], coins: 
     return Prices(open_, close)
 
 
+# ── #33 화면: 사람이 보고 판단할 자료 (표시용. 규칙·판정에는 쓰지 않는다) ──
+def coin_charts(frames: dict[str, pd.DataFrame], events: list[dict], done: pd.Timestamp,
+                coins: Sequence[str] = COINS10) -> dict[str, dict]:
+    """코인마다 일봉 그래프와 숫자. done = 마지막으로 끝난 봉(그 뒤 한 줄은 진행 중인 오늘).
+
+    bars: [날짜, 시가, 고가, 저가, 종가, 거래대금(억 원), 60일 평균]. facts 는 규칙과 같은 기준인 '끝난 봉'까지로만 계산하고,
+    price 만 진행 중인 값이다.
+    """
+    out = {}
+    for x in coins:
+        f = frames.get(x)
+        if f is None or f.empty:
+            continue
+        ma = f["Close"].rolling(TrendBasket.MA, min_periods=TrendBasket.MA).mean()
+        bars = [[d.strftime("%Y-%m-%d"), *(float(f.at[d, k]) for k in ("Open", "High", "Low", "Close")),
+                 round(float(f.at[d, "Value"]) / 1e8, 2), _num(ma[d])] for d in f.index]
+        c, v = f["Close"].loc[:done], f["Value"].loc[:done]
+        m = ma.loc[:done]
+        last = float(c.iloc[-1])
+
+        def back(n: int) -> float | None:
+            return last / float(c.iloc[-1 - n]) - 1 if len(c) > n else None
+
+        high, low = f["High"].loc[:done].iloc[-90:], f["Low"].loc[:done].iloc[-90:]
+        line = _num(m.iloc[-1])
+        out[x] = {
+            "bars": bars, "price": float(f["Close"].iloc[-1]), "open_bar": bool(f.index[-1] > done),
+            "facts": {
+                "date": c.index[-1].strftime("%Y-%m-%d"), "close": last, "ma": line,
+                "gap": last / line - 1 if line else None,
+                "buy_line": line * (1 + TrendBasket.BAND) if line else None,
+                "sell_line": line * (1 - TrendBasket.BAND) if line else None,
+                "ma_slope": line / float(m.iloc[-11]) - 1 if line and len(m) > 10 and pd.notna(m.iloc[-11]) else None,
+                "chg7": back(7), "chg30": back(30),
+                "from_high": last / float(high.max()) - 1, "from_low": last / float(low.min()) - 1,
+                "vol20": float(c.pct_change().iloc[-20:].std() * 365 ** 0.5) if len(c) > 20 else None,
+                "value_ratio": float(v.iloc[-7:].mean() / v.iloc[-37:-7].mean()) if len(v) >= 37 and v.iloc[-37:-7].mean() > 0 else None,
+            },
+            "marks": [{"t": e["t"], "date": pd.Timestamp(e["t"], unit="s").strftime("%Y-%m-%d"), "action": int(e["action"]),
+                       "reason": e["reason"]} for e in events if e["coin"] == x],
+        }
+    return out
+
+
+def judge_overrides(events: list[dict], prices: Prices) -> list[dict]:
+    """누른 판단마다 그 뒤 가격이 얼마나 움직였나(참고). 판단이 처음 적용되는 결정의 체결가(다음 날 시가)부터,
+    같은 코인의 다음 판단이 적용될 때(없으면 지금)까지. 아직 적용 전이면 move=None."""
+    out = []
+    for i, e in enumerate(events):
+        nxt = next((n for n in events[i + 1:] if n["coin"] == e["coin"]), None)
+        a, b = _applied(e["t"], prices.dates), _applied(nxt["t"], prices.dates) if nxt else None
+        o = prices.open[e["coin"]]
+        move = None
+        if a is not None and pd.notna(o[a]):
+            end = float(o[b]) if b is not None and pd.notna(o[b]) else float(prices.close[e["coin"]].ffill().iloc[-1])
+            move = end / float(o[a]) - 1 if a != b else None
+        out.append({**e, "move": move, "active": nxt is None})
+    return out
+
+
+def _applied(t: float, dates: pd.DatetimeIndex) -> pd.Timestamp | None:
+    """t 에 누른 판단이 처음 체결되는 날: 누른 뒤 처음 끝나는 봉(UTC)에서 결정 → 그다음 봉 시가."""
+    day = max(pd.Timestamp(t, unit="s").normalize(), START_NEW) + pd.Timedelta(days=1)
+    return day if day in dates else None
+
+
 # ── 자료 만들기 ──
 def funding_average(funding: pd.Series, dates: pd.DatetimeIndex, count: int = 9) -> pd.Series:
     """날짜 D(UTC) 캔들이 끝나는 시각 **이전에** 확정된 최근 count 회 펀딩비의 평균. 자료가 끊겼으면 NaN."""

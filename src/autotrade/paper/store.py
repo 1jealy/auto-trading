@@ -19,6 +19,7 @@ DATA_DIR = Path(os.environ.get("PAPER_DATA_DIR") or ROOT / "data" / "paper")
 DB_PATH = DATA_DIR / "paper.db"
 LIVE_PATH = DATA_DIR / "live.json"
 SLOW_PATH = DATA_DIR / "slow.json"
+COINS_PATH = DATA_DIR / "coins10.json"  # #33 화면 그래프용
 KST = 9 * 3600
 OFFICIAL_SOURCE = "okx_swap"  # 2026-11-15 시작 전 바이낸스 선물에서 변경 (docs/experiments.md)
 EVENT_BUCKET = 60.0  # #21 은 신호가 끊임없이 이어져 이어 붙이기로는 사건이 안 나뉘므로, 신호 시각을 60초 칸으로 나눠 센다
@@ -239,6 +240,18 @@ class Store:
     def _rows(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self.lock:
             return self.db.execute(sql, args).fetchall()
+
+    def last_id(self, table: str) -> int:
+        """표에 새 기록이 있는지 빨리 보는 값."""
+        if table not in ("radar", "costs"):
+            raise ValueError(table)
+        return self._rows(f"SELECT MAX(id) FROM {table}")[0][0] or 0
+
+    def trade_stamp(self, key: str) -> tuple:
+        """이 전략의 거래 요약이 바뀌었는지 보는 값: 마지막 거래, 다시 채운 횟수, 오늘 날짜."""
+        t = self._rows("SELECT MAX(id) FROM trades WHERE key=?", (key,))[0][0]
+        r = self._rows("SELECT COUNT(*) FROM refills WHERE key=?", (key,))[0][0]
+        return t, r, kst_day(time.time())
 
     def sources(self) -> list[str]:
         return [r[0] for r in self._rows("SELECT source FROM uptime GROUP BY source ORDER BY MAX(last) DESC")]

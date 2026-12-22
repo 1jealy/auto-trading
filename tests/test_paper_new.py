@@ -94,3 +94,84 @@ def test_hold_from_start_keeps_initial_amounts():
     p = prices({"KRW-A": [10.0, 10, 20, 20], "KRW-B": [10.0, 10, 10, 10]})
     w = slow.HoldFromStart(p.dates[1]).target_weights(p)
     assert w["KRW-A"] == pytest.approx(2 / 3)  # 처음 반반 → A 가 두 배가 되면 2:1
+
+
+# ── #33 화면 자료 ──
+def _frame(closes, start="2026-09-01"):
+    idx = pd.date_range(start, periods=len(closes), freq="D")
+    c = pd.Series(closes, index=idx, dtype=float)
+    return pd.DataFrame({"Open": c, "High": c * 1.01, "Low": c * 0.99, "Close": c, "Volume": 1.0, "Value": 2e8})
+
+
+def test_coin_charts_uses_finished_bars_for_facts():
+    f = _frame([100.0] * 100 + [110.0, 500.0])  # 마지막 줄 500 은 진행 중인 오늘
+    ev = [{"t": f.index[100].timestamp() + 3600, "coin": "KRW-BTC", "action": -1, "reason": "이유"}]
+    d = slow.coin_charts({"KRW-BTC": f}, ev, done=f.index[100])["KRW-BTC"]
+    assert d["price"] == 500.0 and d["open_bar"] and len(d["bars"]) == 102
+    ma = (59 * 100 + 110) / 60
+    assert d["facts"]["close"] == 110.0 and abs(d["facts"]["ma"] - ma) < 1e-9
+    assert abs(d["facts"]["buy_line"] - ma * 1.02) < 1e-9 and abs(d["facts"]["chg7"] - 0.1) < 1e-9
+    assert d["bars"][0][6] is None and d["marks"][0]["date"] == f.index[100].strftime("%Y-%m-%d")
+
+
+def test_judge_overrides_measures_from_first_fill_to_next_decision():
+    idx = pd.date_range("2026-12-20", periods=10, freq="D")
+    px = pd.DataFrame({"KRW-BTC": [100.0 + i for i in range(10)]}, index=idx)
+    p = Prices(px, px + 0.5)
+    at = lambda day, h=1: pd.Timestamp(day).timestamp() + h * 3600  # noqa: E731
+    ev = [{"t": at("2026-12-20"), "coin": "KRW-BTC", "action": -1, "reason": "a"},   # 시작 전 → 첫 결정(12-23) 다음 날 12-24 시가
+          {"t": at("2026-12-26"), "coin": "KRW-BTC", "action": 0, "reason": ""},      # 12-27 시가부터
+          {"t": at("2026-12-29"), "coin": "KRW-BTC", "action": 1, "reason": "b"}]     # 아직 체결 전
+    out = slow.judge_overrides(ev, p)
+    assert abs(out[0]["move"] - (107 / 104 - 1)) < 1e-9
+    assert abs(out[1]["move"] - (109.5 / 107 - 1)) < 1e-9
+    assert out[2]["move"] is None and [o["active"] for o in out] == [False, False, True]
+
+
+def test_engine_shortcut_when_nothing_to_do():
+    from autotrade.config import CostModel
+    from autotrade.engine import _execute
+
+    px, none = pd.Series({"A": 10.0}), pd.Series(dtype=float)
+    assert _execute(none, None, px, px, 100.0, pd.Series({"A": 0.0}), CostModel(), True) == (100.0, [], 0.0)
+    cash, trades, _ = _execute(none, None, px, px, 100.0, pd.Series({"A": 3.0}), CostModel(), True)
+    assert trades[0]["side"] == "sell" and cash > 100  # 들고 있으면 평소처럼 판다
+
+
+def test_view_cache_and_scoreboard():
+    import time
+
+    from autotrade.paper import view
+
+    calls = []
+    f = lambda: calls.append(1) or len(calls)  # noqa: E731
+    name = ("시험", object())
+    assert view.cached(name, 1, 60, f) == 1 and view.cached(name, 2, 60, f) == 1  # ttl 안이면 지난 값
+    assert view.cached(name, 2, 0, f) == 2 and view.cached(name, 2, 0, f) == 2     # 기록이 그대로면 다시 안 함
+    view._CACHE[name] = (time.monotonic() - 100, 2, 2)
+    assert view.cached(name, 3, 60, f) == 2  # 지난 값을 먼저 주고 뒤에서 계산
+    for _ in range(100):
+        if view._CACHE[name][2] == 3:
+            break
+        time.sleep(0.01)
+    assert view.cached(name, 3, 60, f) == 3
+
+    item = lambda k, kind, ret, controls=(), n=1: {"key": k, "name": k, "kind": kind, "controls": list(controls), "ret": ret, "value": 1,  # noqa: E731
+                                                   "max_drawdown": -0.1, "trades": [0] * n, "started": True, "start": "2026-11-15",
+                                                   "holdings": [], "curve": [["2026-11-14", 1], ["2026-11-15", 1]]}
+    rows = view.scoreboard({}, {"items": {"a": item("a", "strategy", 0.0, ["c", "d"], 0), "c": item("c", "control", -0.3),
+                                          "d": item("d", "control", -0.1)}})
+    a = next(r for r in rows if r["key"] == "a")
+    assert a["against"] == "d" and abs(a["diff"] - 0.1) < 1e-9 and rows[0]["key"] == "a"
+
+
+def test_next_decision_waits_for_start_day():
+    from datetime import datetime, timezone
+
+    from autotrade.paper.run import next_times
+
+    t = next_times(datetime(2026, 12, 22, 10, tzinfo=timezone.utc))
+    assert t["s33"] == datetime(2026, 12, 24, tzinfo=timezone.utc).timestamp()  # 12-23 봉이 끝나는 때
+    assert t["s13"] == datetime(2026, 12, 23, tzinfo=timezone.utc).timestamp()
+    t = next_times(datetime(2026, 12, 25, 10, tzinfo=timezone.utc))
+    assert t["s33"] == t["s13"]

@@ -24,7 +24,7 @@ from autotrade.paper import news, slow
 from autotrade.paper.book import round_trip_cost
 from autotrade.paper.feeds import COINS, SOURCE_NAMES, Feeds, load_universe
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL, Scalper
-from autotrade.paper.store import LIVE_PATH, OFFICIAL_SOURCE, SLOW_PATH, Store, write_json
+from autotrade.paper.store import COINS_PATH, LIVE_PATH, OFFICIAL_SOURCE, SLOW_PATH, Store, write_json
 from autotrade.upbit import days_between
 
 KST = timezone(timedelta(hours=9))
@@ -40,11 +40,12 @@ def log(msg: str) -> None:
 
 
 # ── 느린 전략 자료 ──
-def crypto_prices(markets=slow.COINS4, days: int = 200, session=None) -> Prices:
-    """업비트 일봉(UTC). 마지막 줄은 아직 진행 중인 오늘 캔들."""
+def crypto_prices(markets=slow.COINS4, days: int = 200, session=None, frames: dict | None = None) -> Prices:
+    """업비트 일봉(UTC). 마지막 줄은 아직 진행 중인 오늘 캔들. frames 를 주면 고가·저가·거래대금까지 든 원래 표를 담아 준다(그래프용)."""
     end = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1)
     start = end - timedelta(days=days)
-    frames = {m: days_between(m, start, end, session) for m in markets}
+    frames = {} if frames is None else frames
+    frames.update({m: days_between(m, start, end, session) for m in markets})
     open_ = pd.DataFrame({m: f["Open"] for m, f in frames.items()}).sort_index()
     close = pd.DataFrame({m: f["Close"] for m, f in frames.items()}).sort_index()
     return Prices(open_, close)
@@ -76,7 +77,8 @@ def next_times(now: datetime | None = None) -> dict[str, float]:
     if friday <= k:
         friday += timedelta(days=7)
     out = {"s13": day.timestamp(), "s14": monday.timestamp(), "s12": friday.timestamp()}
-    out.update({k: day.timestamp() for k in ("s29", "s30", "s31", "s32", "s33")})
+    first = (slow.START_NEW + timedelta(days=1)).tz_localize("UTC")  # 시작일 봉이 끝나는 때가 첫 결정
+    out.update({k: max(day, first).timestamp() for k in ("s29", "s30", "s31", "s32", "s33")})
     return out
 
 
@@ -173,11 +175,11 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
         d["explain"] = explain_of(slow.KimchiDip(pv(p)).walk(completed(p, "coin"))[1])
         return d
 
-    c10: dict = {}
+    c10: dict = {"frames": {}}
 
     def need_coins10() -> Prices:
         if "p" not in c10:
-            c10["p"] = crypto_prices(slow.COINS10, session=feeds.s)
+            c10["p"] = crypto_prices(slow.COINS10, session=feeds.s, frames=c10["frames"])
         return c10["p"]
 
     def basket(key: str, use_overrides: bool) -> dict:
@@ -194,7 +196,12 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
                         "btc_in": btc["btc_in"] if btc else None, "btc_out": btc["btc_out"] if btc else None,
                         "rows": [r for r in rows if r["ticker"] != "_btc"]}
         if use_overrides and store is not None:
-            d["overrides"] = store.overrides(key)[-20:]
+            d["overrides"] = slow.judge_overrides(ov, p)[-20:]
+            try:  # 그래프 자료는 커서 따로 저장한다. 못 만들어도 기록·판정은 그대로
+                write_json(COINS_PATH, {"updated": time.time(), "next": out["next"][key],
+                                        "coins": slow.coin_charts(c10["frames"], ov, done=completed(p, "coin").dates[-1])})
+            except Exception:  # noqa: BLE001
+                log("코인 그래프 자료를 만들지 못함:\n" + traceback.format_exc(limit=3))
         return d
 
     def s32() -> dict:
@@ -442,13 +449,15 @@ def start_in_thread() -> threading.Thread:
     방금 꺼진 엔진의 기록(20초 안)이 남아 있으면 '이미 돌고 있음'으로 거절되므로, 그때는 잠깐 기다렸다 다시 만든다.
     """
     def forever() -> None:
-        engine = None
+        engine, told = None, False
         while engine is None:
             try:
                 engine = Engine()
             except RuntimeError as e:
-                log(f"{e} — 25초 뒤 다시 확인")
-                time.sleep(25)
+                if not told:
+                    log(f"{e} — 비는 대로 시작")
+                    told = True
+                time.sleep(2)  # 다시 켰을 때 기록이 비는 시간을 줄인다(20초가 지나면 바로 시작)
         while not engine.stop.is_set():
             try:
                 engine.run()

@@ -89,6 +89,15 @@ class Gap:
     qty: float
 
 
+def cannot_reach(buy_book: Book, sell_book: Book, gross: float) -> bool:
+    """1호가끼리의 차이가 gross 보다 작으면, 호가창을 아무리 걸어도 gross 이상일 수 없다(잔량을 먹을수록 나빠지므로).
+
+    대부분의 호가 갱신이 여기에 걸려서, 비싼 체결 계산을 건너뛴다. 반올림 오차만큼은 넉넉히 남겨 애매하면 계산한다."""
+    if not (buy_book.ok and sell_book.ok):
+        return True
+    return sell_book.bids[0][0] < buy_book.asks[0][0] * (1 + gross) * (1 - 1e-9)
+
+
 def gap(buy_book: Book, sell_book: Book, notional: float, buy_ex: str = "", sell_ex: str = "") -> Gap | None:
     """buy_book 에서 notional 원어치를 사서 sell_book 에 바로 팔면 수수료 전에 얼마가 남나. 잔량이 모자라면 None."""
     if not (buy_book.ok and sell_book.ok):
@@ -142,8 +151,9 @@ class Tracker:
             for sell_ex, sb in fresh.items():
                 if buy_ex == sell_ex or ex not in (buy_ex, sell_ex):
                     continue
+                far = cannot_reach(bb, sb, self.gross_min)
                 for n in self.notionals:
-                    g = gap(bb, sb, n, buy_ex, sell_ex)
+                    g = None if far else gap(bb, sb, n, buy_ex, sell_ex)
                     self._track((coin, buy_ex, sell_ex, n), g, now)
         # 낡아진 거래소가 낀 열린 에피소드는 닫는다(그 거래소 호가를 더는 믿을 수 없음)
         for key in [k for k in self.open if k[0] == coin and (k[1] not in fresh or k[2] not in fresh)]:
@@ -312,7 +322,7 @@ class PaperArb:
             if other == ex:
                 continue
             for buy_ex, bb, sell_ex, sb in ((ex, book, other, ob), (other, ob, ex, book)):
-                g = gap(bb, sb, self.notional)
+                g = None if cannot_reach(bb, sb, 0.0) else gap(bb, sb, self.notional)
                 if g is None or g.gross <= 0:
                     continue
                 if g.gross > self.max_gross:
@@ -392,7 +402,7 @@ class RealArb(PaperArb):
             if other == ex:
                 continue
             for buy_ex, bb, sell_ex, sb in ((ex, book, other, ob), (other, ob, ex, book)):
-                g = gap(bb, sb, self.notional)
+                g = None if cannot_reach(bb, sb, 0.0) else gap(bb, sb, self.notional)
                 if g is None or g.gross <= 0:
                     continue
                 if g.gross > self.max_gross:

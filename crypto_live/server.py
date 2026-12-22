@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import hmac
 import json
@@ -27,6 +28,7 @@ import os
 import re
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -75,6 +77,7 @@ def load_pin(length: int = 6) -> str:
 
 
 PAPER = {"store": None, "summary": None, "at": 0.0}
+PAPER_LOCK = threading.Lock()  # 요약은 한 번에 하나만 계산한다(여러 기기가 같이 물어봐도)
 
 
 def paper_store():
@@ -86,6 +89,21 @@ def paper_store():
 
         PAPER["store"] = Store()
     return PAPER["store"]
+
+
+def start_arb() -> None:
+    """차익 관찰을 별도 프로그램으로 띄우고, 죽으면 30초 뒤 다시 띄운다. 이 서버가 꺼지면 stdin 이 끊겨 같이 꺼진다."""
+    cmd = [sys.executable, str(ROOT / "scripts" / "obs_arbitrage.py"), "serve"]
+    first = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+    def watch(p) -> None:
+        while True:
+            code = p.wait()
+            print(f"차익 관찰이 멈춤(코드 {code}) — 30초 뒤 다시", flush=True)
+            time.sleep(30)
+            p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+    threading.Thread(target=watch, args=(first,), daemon=True, name="arb-watch").start()
 
 
 PIN = ""
@@ -296,15 +314,17 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             store = paper_store()
             if what == "summary":
-                with LOCK:
-                    fresh = PAPER["summary"] is not None and time.time() - PAPER["at"] < 1.5
-                if not fresh:
-                    from autotrade.paper.view import build_summary
+                with PAPER_LOCK:
+                    if PAPER["summary"] is None or time.time() - PAPER["at"] >= 1.5:
+                        from autotrade.paper.view import build_summary
 
-                    data = build_summary(store)
-                    with LOCK:
-                        PAPER["summary"], PAPER["at"] = data, time.time()
-                return self._json(HTTPStatus.OK, PAPER["summary"])
+                        PAPER["summary"], PAPER["at"] = build_summary(store), time.time()
+                    data = PAPER["summary"]
+                return self._json(HTTPStatus.OK, data)
+            if what == "coins":  # #33 판단용 그래프 자료(10분마다 엔진이 새로 만든다)
+                from autotrade.paper.store import COINS_PATH, read_json
+
+                return self._json(HTTPStatus.OK, read_json(COINS_PATH) or {"updated": None, "coins": {}})
             if what == "trades":
                 key = q.get("key") if q.get("key") in ("s17", "s18", "s21") else None
                 before = int(q["before"]) if q.get("before", "").isdigit() else None
@@ -355,6 +375,9 @@ class Handler(SimpleHTTPRequestHandler):
     def _json(self, status: HTTPStatus, data: dict):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
+        if len(body) > 2000 and "gzip" in self.headers.get("Accept-Encoding", ""):
+            body = gzip.compress(body, 4)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -385,11 +408,7 @@ def main():
             print(f"모의 투자 엔진을 켜지 못했습니다: {e}", flush=True)
     if "--arb" in sys.argv:
         try:
-            paper_store()
-            sys.path.insert(0, str(ROOT / "scripts"))
-            import obs_arbitrage
-
-            obs_arbitrage.start_in_thread()
+            start_arb()
             print("차익 관찰: 켜짐 (국내 거래소 4곳 호가, 주문 없음). 화면은 /arb", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"차익 관찰을 켜지 못했습니다: {e}", flush=True)

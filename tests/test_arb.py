@@ -196,3 +196,41 @@ def test_real_arb_move_cost_reverse_free_and_one_side():
     r2.update("X", "a", cheap, 5.0)
     one = r2.drain()[0]
     assert one["why"] == "한쪽만 체결" and one["net"] < 0
+
+
+def test_quick_reject_gives_same_result_as_full_calculation(monkeypatch):
+    """1호가만 보고 건너뛰는 지름길이 결과를 바꾸지 않는다(무작위 호가 6천 번)."""
+    import random
+
+    from autotrade import arb
+
+    def play(shortcut: bool):
+        if not shortcut:
+            monkeypatch.setattr(arb, "cannot_reach", lambda a, b, g: False)
+        rnd, now = random.Random(7), 0.0
+        tr, sims = arb.Tracker(), [arb.PaperArb(), arb.RealArb(["AAA"], {"AAA": 0.02}, krw_move=50)]
+        for _ in range(6000):
+            now += rnd.random() * 0.3
+            mid = 1000 * (1 + rnd.gauss(0, 0.008))
+            side = lambda s: [(mid * (1 + s * (0.0005 + 0.0004 * i)), rnd.random() * 900) for i in range(5)]  # noqa: E731
+            b = arb.Book.make(side(1), side(-1) if rnd.random() > 0.02 else [])
+            coin, ex = rnd.choice(["AAA", "BBB"]), rnd.choice(arb.EXCHANGES)
+            tr.update(coin, ex, b, now)
+            for s in sims:
+                s.update(coin, ex, b, now)
+        return tr.drain(), [s.drain() for s in sims], [s.odd for s in sims]
+
+    fast = play(True)
+    assert len(fast[0]) > 100 and all(len(x) > 20 for x in fast[1])
+    assert fast == play(False)
+
+
+def test_observer_exits_when_server_is_gone():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "obs_arbitrage.py"
+    p = subprocess.Popen([sys.executable, str(script), "serve"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    p.stdin.close()  # 화면 서버가 꺼진 상황
+    assert p.wait(timeout=20) == 0

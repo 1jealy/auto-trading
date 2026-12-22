@@ -37,7 +37,7 @@ restart_ok() {  # 다시 켜고 정상인지 확인. $1=1 이면 엔진 기록 �
   done
   sleep "$SETTLE"
   systemctl is-active -q coin-monitor && [ "$(restarts)" = "$n" ] || { echo "켜졌다가 다시 꺼짐"; return 1; }
-  if sudo -n journalctl -u coin-monitor --since "@$since" --no-pager -o cat | grep '켜지 못했습니다'; then return 1; fi
+  if sudo -n journalctl -u coin-monitor --since "@$since" --no-pager -o cat | grep -E '(모의 투자 엔진|차익 관찰)을 켜지 못했습니다'; then return 1; fi
 }
 
 main() {

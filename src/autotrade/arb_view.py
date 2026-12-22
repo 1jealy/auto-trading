@@ -173,12 +173,12 @@ def _real_coins(db_path: Path = ARB_DB, since: float = 0.0) -> dict:
     return {"coins": coins, "move_pct": d.get("move_pct", {}), "max_gap": max_gap}
 
 
-_cache = {"sig": None, "data": None, "t": 0.0}
+_cache = {"sig": None, "data": None, "t": 0.0, "cost": 0.0}
 _lock = threading.Lock()
 
 
 def summary(db_path: Path = ARB_DB) -> dict:
-    """새 기록이 없고 1초가 안 지났으면 지난 계산을 다시 쓴다."""
+    """1초(기록이 많아 계산이 오래 걸리면 그 시간의 10배)가 안 지났으면 지난 계산을 다시 쓴다."""
     now = time.time()
     try:
         st = db_path.stat()
@@ -186,10 +186,11 @@ def summary(db_path: Path = ARB_DB) -> dict:
     except FileNotFoundError:
         sig = None
     with _lock:
-        if _cache["data"] is not None and sig == _cache["sig"] and now - _cache["t"] < 1.0:
+        if _cache["data"] is not None and now - _cache["t"] < max(1.0, 10 * _cache["cost"]) \
+                and (sig == _cache["sig"] or _cache["cost"] > 0.1):
             return _cache["data"]
         data = compute(read_rows(db_path), now, wallet_blocked())
-        _cache.update(sig=sig, data=data, t=now)
+        _cache.update(sig=sig, data=data, t=now, cost=time.time() - now)
         return data
 
 

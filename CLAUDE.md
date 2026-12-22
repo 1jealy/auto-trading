@@ -35,7 +35,7 @@
 ## 모의 투자 (src/autotrade/paper, crypto_live 모의 투자 탭)
 
 - 지금 도는 것: 단타 #17(정식)·#18(비용을 넘는 틈만 자주), 느린 전략 #12·#13·#14, 대조군(비트코인 보유, ETF 4개·5개 나눠 담기, KODEX 200).
-  2026-12-23부터 #29~#33(앞으로의 데이터로 먼저 시험, `slow.py`의 `START_NEW`·`COINS10`), #33은 화면의 '금지/고정' 버튼(`POST /api/override`, `paper.db` overrides 표)으로 사람 판단을 기록.
+  2026-12-23부터 #29~#33(앞으로의 데이터로 먼저 시험, `slow.py`의 `START_NEW`·`COINS10`), #33은 '내 판단' 화면(코인별 그래프·근거를 보고 규칙대로/사지 않기/들고 가기)(`POST /api/override`, `paper.db` overrides 표)으로 사람 판단을 기록.
   #15(DART 공시)는 백테스트에서 탈락(모의로 안 넘김). #16(LLM 뉴스)은 2026-11-16 모의 기록 시작
   (`paper/news.py`, 서버 `.env`의 `CLAUDE_CODE_OAUTH_TOKEN` 필요, 준비는 `docs/server_setup.md`).
 - **규칙·숫자는 `docs/experiments.md`에 등록한 것과 같아야 한다.** `scalp.py`의 `FORMAL`/`ALWAYS`, `slow.py`의 기준값을 바꾸면
@@ -55,7 +55,10 @@
   테스트를 통과한 코드만 올릴 것. `install.sh`의 서비스 설정을 바꾸면 사용자가 서버에서 직접 다시 실행해야 한다.
   서버는 `server.py --public --engine`: 127.0.0.1 에서만 듣고 **모든 접속에 접속 코드**를 묻는다(터널 뒤라 '이 컴퓨터면 통과'를 끔).
   임시 화면용 허깅페이스 Spaces: `deploy/hf/Dockerfile`(`--host=0.0.0.0`, 코드는 Secret `CRYPTO_LIVE_PIN`). 재시작하면 기록이 지워지므로 정식 기록용은 아님.
-- 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것.
+- 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것. 화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#news` 로 나뉘고
+  보이는 것만 그린다. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
+- **서버가 작다(메모리 1GB, 약한 CPU).** 화면 요약은 2초마다 불리므로 `build_summary`에 무거운 계산을 그대로 넣지 말고 `view.cached`를 쓸 것.
+  차익 관찰은 `server.py`가 별도 프로그램(`obs_arbitrage.py serve`, 낮은 우선순위)으로 띄운다 — 같은 프로그램에 넣으면 단타 0.2초 체결이 늦어진다.
 - **실전 주문 기능과 주문용 API 키는 붙이지 않는다**(전부 모의). `.claude/settings.json`이 `.env`·토큰·PIN 파일 읽기를 막는다.
 
 ## 반드시 지킬 규칙

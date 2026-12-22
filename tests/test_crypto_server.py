@@ -128,8 +128,8 @@ def public_server(monkeypatch, tmp_path):
 
 def test_public_mode_asks_code_even_from_localhost(public_server):
     _, base = public_server
-    status, _, _ = get(f"{base}/api/paper/summary")
-    assert status == 401
+    for path in ("/api/paper/summary", "/api/paper/coins"):
+        assert get(f"{base}{path}")[0] == 401
     status, headers = login(base, "135792468024")
     assert status == 303
     assert "Secure" in headers["Set-Cookie"] and "HttpOnly" in headers["Set-Cookie"]

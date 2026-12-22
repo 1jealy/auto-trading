@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
 import sys
 import time
@@ -170,7 +171,12 @@ class Watch:
 
     _last_flush = 0.0
 
-    def flush(self) -> None:
+    def flush(self, force: bool = False) -> None:
+        """쌓인 기록을 1초에 한 번만 묶어서 저장한다(건마다 저장하면 디스크 쓰기가 계산보다 오래 걸린다)."""
+        now = time.monotonic()
+        if not force and now - self._last_flush < 1.0:
+            return
+        self._last_flush = now
         eps = self.tracker.drain()
         if eps:
             self.store.add_episodes(eps)
@@ -185,6 +191,7 @@ class Watch:
             end = t0 + minutes * 60 if minutes else None
             while end is None or time.time() < end:
                 await asyncio.sleep(5)
+                self.flush()  # 호가가 뜸할 때도 남은 기록을 저장
                 if int(time.time() - t0) % 60 < 5:
                     print(f"[{time.strftime('%H:%M:%S')}] 호가 수신 " + " ".join(f"{e} {n}" for e, n in self.msgs.items())
                           + f" | 열린 틈 {len(self.tracker.open)}", flush=True)
@@ -197,7 +204,7 @@ class Watch:
             await asyncio.gather(*tasks, return_exceptions=True)
             for key in list(self.tracker.open):
                 self.tracker._close(key, time.time())
-            self.flush()
+            self.flush(force=True)
         gaps = {}
         for e, xs in self.gaps.items():
             xs = sorted(xs)
@@ -227,25 +234,32 @@ def show(stats: dict, rep: dict) -> None:
             print("    방향:", s["top_pairs"], "| 코인:", s["top_coins"])
 
 
-def start_in_thread():
-    """화면 서버 안에서 함께 돌릴 때(server.py --arb). 끊기면 30초 뒤 다시 시작한다."""
+def serve() -> None:
+    """화면 서버(server.py --arb)가 따로 띄우는 프로그램. 끊기면 30초 뒤 다시 시작하고, 화면 서버가 꺼지면 같이 꺼진다.
+
+    호가가 초당 천 개 넘게 와서, 화면 서버 안에서 돌리면 단타 모의 체결(#17·#18)과 화면이 그만큼 늦어진다.
+    그래서 프로그램을 나누고 우선순위도 낮춘다.
+    """
     import threading
 
-    def forever() -> None:
-        while True:
-            t0 = time.time()
-            try:
-                store = ArbStore()
-                w = Watch(listed(), store)
-                stats = asyncio.run(w.run(None))
-                store.add_run(t0, time.time(), socket.gethostname(), "server --arb", stats)
-            except Exception as e:  # noqa: BLE001
-                print(f"차익 관찰 오류({type(e).__name__}: {str(e)[:80]}) — 30초 뒤 다시", flush=True)
-            time.sleep(30)
+    if hasattr(os, "nice"):
+        os.nice(10)
 
-    th = threading.Thread(target=forever, daemon=True, name="arb-watch")
-    th.start()
-    return th
+    def parent_gone() -> None:
+        sys.stdin.buffer.read()  # 화면 서버가 살아 있는 동안은 여기서 기다린다
+        os._exit(0)
+
+    threading.Thread(target=parent_gone, daemon=True).start()
+    while True:
+        t0 = time.time()
+        try:
+            store = ArbStore()
+            w = Watch(listed(), store)
+            stats = asyncio.run(w.run(None))
+            store.add_run(t0, time.time(), socket.gethostname(), "server --arb", stats)
+        except Exception as e:  # noqa: BLE001
+            print(f"차익 관찰 오류({type(e).__name__}: {str(e)[:80]}) — 30초 뒤 다시", flush=True)
+        time.sleep(30)
 
 
 def show_sim(rows: list[dict], seconds: float, odd: int | None = None) -> None:
@@ -263,6 +277,8 @@ def show_sim(rows: list[dict], seconds: float, odd: int | None = None) -> None:
 
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
+    if cmd == "serve":
+        return serve()
     store = ArbStore()
     if cmd == "report":
         rows = [dict(r) for r in store.episodes()]

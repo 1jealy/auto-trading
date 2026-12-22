@@ -162,6 +162,8 @@ def _execute(
     min_trade_frac: float = 0.0,
 ) -> tuple[float, list[dict], float]:
     """목표 비중으로 리밸런싱. shares 는 제자리에서 갱신하고 (현금, 거래내역, 비용)을 반환."""
+    if target.empty and not (shares.to_numpy() != 0).any():  # 살 것도 가진 것도 없음 → 결과가 같은 지름길
+        return cash, [], 0.0
     tradable = open_px.notna() & (open_px > 0)
     px = open_px.where(tradable, ref_px)  # 거래정지 종목은 직전 종가로 평가만
 
