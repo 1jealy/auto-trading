@@ -962,3 +962,4 @@ a.b-name:hover { text-decoration: underline; text-underline-offset: 3px; }
   .trade .when { grid-column: 1 / -1; }
   .explore-note { margin: 8px 16px 0; }
 }
+#audit-close { flex: none; white-space: nowrap; }
