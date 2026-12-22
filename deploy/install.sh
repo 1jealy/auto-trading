@@ -7,6 +7,7 @@
 # - 공개 시세만 읽고 주문은 내지 않는다. 키·비밀 정보가 필요 없다.
 # - 화면은 127.0.0.1 에서만 듣고, 밖에서는 Cloudflare 무료 터널(https://….trycloudflare.com)로 들어온다.
 # - 모든 접속에 12자리 접속 코드를 묻는다.
+# - main 에 새 코드가 올라오면 10분 안에 스스로 받는다(deploy/auto_update.sh).
 set -euo pipefail
 
 REPO="https://github.com/1jealy/auto-trading.git"
@@ -35,6 +36,7 @@ else
 fi
 
 say "3/6 코드 받기 → $DIR"
+sudo systemctl stop coin-update.timer coin-update.service 2>/dev/null || true   # 자동 업데이트와 겹치지 않게
 if [ -d "$DIR/.git" ]; then
   git -C "$DIR" fetch -q origin main && git -C "$DIR" checkout -q main && git -C "$DIR" reset -q --hard origin/main
 else
@@ -89,8 +91,33 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
+sudo tee /etc/systemd/system/coin-update.service >/dev/null <<UNIT
+[Unit]
+Description=Update the coin monitor when main changes (rolls back if it does not start)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=$USER_NAME
+Environment=AUTOTRADE_PORT=$PORT
+ExecStart=/usr/bin/env bash $DIR/deploy/auto_update.sh
+TimeoutStartSec=20min
+UNIT
+sudo tee /etc/systemd/system/coin-update.timer >/dev/null <<UNIT
+[Unit]
+Description=Check for new code every 10 minutes
+
+[Timer]
+OnActiveSec=10min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target
+UNIT
+rm -f "$DIR/.git/auto-update-bad"
 sudo systemctl daemon-reload
-sudo systemctl enable -q coin-monitor coin-tunnel
-sudo systemctl restart coin-monitor coin-tunnel
+sudo systemctl enable -q coin-monitor coin-tunnel coin-update.timer
+sudo systemctl restart coin-monitor coin-tunnel coin-update.timer
 
 bash "$DIR/deploy/status.sh" --wait

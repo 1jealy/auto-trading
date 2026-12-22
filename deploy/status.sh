@@ -11,6 +11,8 @@ code=$(cat "$DIR/crypto_live/.pin" 2>/dev/null)
 echo
 echo "  화면 서버  : $(systemctl is-active coin-monitor)"
 echo "  터널      : $(systemctl is-active coin-tunnel)"
+echo "  자동 업데이트: $(systemctl is-active coin-update.timer)  (지금 코드: $(git -C "$DIR" log -1 --format='%h %s' 2>/dev/null))"
+[ ! -f "$DIR/.git/auto-update-bad" ] || echo "    켜지지 않아 되돌린 코드: $(cut -c1-7 "$DIR/.git/auto-update-bad")"
 echo "  접속 주소  : ${url:-아직 없음 — 잠시 뒤 다시 실행해 보세요}/paper.html"
 echo "  접속 코드  : ${code:-아직 없음}"
 echo

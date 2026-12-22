@@ -53,11 +53,17 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
 | 하고 싶은 것 | 명령 (서버에 ssh 로 접속해서) |
 |---|---|
 | 주소·코드·엔진 상태 보기 | `bash ~/auto-trading/deploy/status.sh` |
-| 최신 코드로 바꾸기 | `bash ~/auto-trading/deploy/install.sh` (기록은 그대로) |
+| 최신 코드로 지금 바꾸기 | `sudo systemctl start coin-update` (평소에는 10분마다 자동) |
+| 자동 업데이트 기록 보기 | `sudo journalctl -u coin-update -n 50` |
+| 자동 업데이트 끄기 / 켜기 | `sudo systemctl disable --now coin-update.timer` / `sudo systemctl enable --now coin-update.timer` |
+| 처음부터 다시 설치 | `bash ~/auto-trading/deploy/install.sh` (기록은 그대로, 주소는 바뀜) |
 | 엔진 기록 자세히 보기 | `sudo journalctl -u coin-monitor -f` |
 | 잠깐 끄기 / 다시 켜기 | `sudo systemctl stop coin-monitor` / `sudo systemctl start coin-monitor` |
 | 기록 백업 (내 컴퓨터에서) | `scp -i 키파일 -r ubuntu@서버IP:auto-trading/data/paper ./paper-backup` |
 
+- **자동 업데이트:** `main`에 새 코드가 올라오면 10분 안에 서버가 받아 다시 켭니다(`deploy/auto_update.sh`). 주소·기록은 그대로이고,
+  제대로 켜지지 않으면 이전 코드로 되돌립니다. `main`의 코드가 그대로 실행되므로 GitHub 2단계 인증을 켜 두세요.
+  서비스 설정 자체(`install.sh` 안의 내용)가 바뀐 경우에만 `install.sh`를 직접 다시 실행해야 합니다.
 - **주소는 터널이 다시 시작될 때(서버 재부팅 등) 바뀝니다.** 그때 `status.sh`로 새 주소를 확인하세요.
   주소를 고정하려면 Cloudflare 계정과 도메인이 필요합니다(나중에 필요하면 설정).
 - 접속 코드를 바꾸려면 `rm ~/auto-trading/crypto_live/.pin && sudo systemctl restart coin-monitor` 뒤 `status.sh`.
