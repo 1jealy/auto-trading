@@ -171,3 +171,12 @@ def test_invalid_weights_rejected(weights, message):
     prices = make_prices(10, tickers=("A", "B"))
     with pytest.raises(ValueError, match=message):
         run_backtest(prices, Scheduled({0: weights}), rebalance="D")
+
+
+def test_rebalance_on_given_dates_only():
+    import pandas as pd
+
+    from autotrade.engine import rebalance_dates
+
+    d = pd.bdate_range("2024-01-01", periods=10)
+    assert rebalance_dates(d, [d[2], d[7], pd.Timestamp("2030-01-01")]) == {d[2], d[7]}

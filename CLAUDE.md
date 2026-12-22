@@ -38,6 +38,8 @@
 - 지금 도는 것: 단타 #17(정식)·#18(비용을 넘는 틈만 자주), 느린 전략 #12·#13·#14, 대조군(비트코인 보유, ETF 4개·5개 나눠 담기, KODEX 200).
   2026-12-23부터 #29~#33(앞으로의 데이터로 먼저 시험, `slow.py`의 `START_NEW`·`COINS10`), #33은 '내 판단' 화면(코인별 그래프·근거를 보고 규칙대로/사지 않기/들고 가기)(`POST /api/override`, `paper.db` overrides 표)으로 사람 판단을 기록.
   같은 날부터 #34(테더 김프 주차장, `slow.TetherPark`)·#36(#33에서 누른 것과 반대, 첫 화면에는 숨김 `view.HIDE_HOME`). #35(강제로 팔리는 아침, `forced_open.py`)는 백테스트 탈락.
+  #37(새 코인 미끄럼틀, `new_coin_slide.py`·`new_perps.py`)은 백테스트 탈락. #38(면제된 회사 줍기)은 2027-01-04 결정 한 번뿐인 시험: 회사 목록 `paper/exempt38.csv`는 고정(바꾸지 말 것),
+  규정 시행이 늦어지면 `slow.START_EXEMPT`만 옮긴다. 시작 전에는 시세를 받지 않고, 시작 뒤에는 세 시간에 한 번만 받는다(`run.small_prices`).
   코인 일봉은 `run.HISTORY_FROM`(시작 130일 전)부터 받는다 — '최근 N일'로 바꾸면 초반 결정이 잘린다.
   #15(DART 공시)는 백테스트에서 탈락(모의로 안 넘김). #16(LLM 뉴스)은 2026-11-16 모의 기록 시작
   (`paper/news.py`, 서버 `.env`의 `CLAUDE_CODE_OAUTH_TOKEN` 필요, 준비는 `docs/server_setup.md`).

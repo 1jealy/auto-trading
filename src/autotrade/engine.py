@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import Collection, Literal
 
 import pandas as pd
 
@@ -38,8 +38,10 @@ class BacktestResult:
         return float(self.trades["amount"].sum() / self.equity.mean() / max(years, _EPS))
 
 
-def rebalance_dates(dates: pd.DatetimeIndex, freq: Rebalance) -> set[pd.Timestamp]:
-    """각 기간(일/주/월/분기)의 마지막 거래일."""
+def rebalance_dates(dates: pd.DatetimeIndex, freq: Rebalance | Collection[pd.Timestamp]) -> set[pd.Timestamp]:
+    """각 기간(일/주/월/분기)의 마지막 거래일. 날짜 묶음을 주면 그 날짜에만 결정한다(한 번뿐인 사건용)."""
+    if not isinstance(freq, str):
+        return {pd.Timestamp(d) for d in freq} & set(dates)
     if freq == "D":
         return set(dates)
     if freq not in ("W", "M", "Q"):
@@ -51,7 +53,7 @@ def rebalance_dates(dates: pd.DatetimeIndex, freq: Rebalance) -> set[pd.Timestam
 def run_backtest(
     prices: Prices,
     strategy: Strategy,
-    rebalance: Rebalance = "M",
+    rebalance: Rebalance | Collection[pd.Timestamp] = "M",
     costs: CostModel = CostModel(),
     initial_cash: float = 10_000_000,
     integer_shares: bool = True,

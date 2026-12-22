@@ -49,6 +49,9 @@ const SLOW_INFO = {
   s33: { desc: "#31과 같은 규칙에 내 판단을 더합니다. '내 판단' 화면에서 '사지 않기'·'들고 가기'를 고르면 다음 결정부터 반영되고, 누른 시각과 이유가 남습니다.", color: "--s-c", dash: "6 3" },
   s34: { desc: "1달러짜리 코인인 테더의 웃돈(환율과의 차이)이 평소보다 많이 낮아지면(최근 90일 중 하위 10%이고 가운데 값보다 0.6%p 넘게 낮음) 원화를 테더로 바꾸고, 평소 수준으로 돌아오면 다시 원화로 바꿉니다. 매일 아침 9시.", color: "--s-b", dash: "6 3" },
   s36: { desc: "'내 판단'에서 누른 것과 반대로 하는 가짜 계좌입니다. 판단에 영향을 주지 않도록 이 성적은 여기에서만 보여요.", color: "--s-d", dash: "6 3" },
+  s38: { desc: "시가총액이 모자라 상장폐지될 뻔했지만 이익을 내서 새 규칙으로 면제되는 작은 회사 24개를 똑같이 나눠 삽니다. 규칙이 시행된 다음 거래일 아침에 사서 40거래일 뒤 아침에 모두 팝니다. 딱 한 번만 하는 시험이에요.", color: "--s-f", dash: "6 3" },
+  c_other38: { color: "--ink-3", dash: "3 3" },
+  c_kq150: { color: "--ink-3", dash: "8 2 2 2" },
   c_usdt: { color: "--ink-3", dash: "5 2 1 2" },
   c_btc2: { color: "--ink-3", dash: "1 3" },
   c_coin10: { color: "--ink-3", dash: "9 3" },
@@ -415,6 +418,13 @@ function explain34(x) {
     ${row(gap, "평소(가운데 값)보다 0.6%p 넘게 쌈", `가운데 값 ${pct(x.mid, 2)} · 사는 선 ${pct(x.gap_line, 2)}`)}</ul>
     <p class="fine-note">사고판 것 ${num(x.rounds || 0)}번 · 환율 변화를 뺀 몫 평균 ${pct(x.premium_mean, 2)}</p>`;
 }
+function explain38(x) {
+  if (!x) return `<p class="empty">자료가 모자라요</p>`;
+  if (!x.rows.length) return `<p class="fine-note">살 회사 ${num(x.n)}개는 2026년 12월 22일 값으로 미리 정해 두었어요. 새 규칙이 실제로 시행돼야 시작합니다.</p><p class="chips">${x.names.map((n) => `<span class="chip">${esc(n)}</span>`).join("")}</p>`;
+  return `<p class="fine-note">가장 많이 오른 3개를 빼면 평균 ${pct(x.ex_top3, 1)}${x.missing ? ` · 자료를 못 받은 회사 ${num(x.missing)}개` : ""} (비용 전)</p>
+    <div class="table-scroll"><table class="cost tbl-s"><thead><tr><th scope="col">회사</th><th scope="col">산 뒤</th></tr></thead><tbody>${x.rows.map((r) =>
+    `<tr><th scope="row">${esc(r.name)}</th><td data-dir="${dirOf(r.ret)}">${pct(r.ret, 1)}</td></tr>`).join("")}</tbody></table></div>`;
+}
 const OVR_NAME = { 1: "들고 가기", "-1": "사지 않기", 0: "규칙대로" };
 const coinSym = (m) => m.replace("KRW-", "");
 const COIN_KO = { BTC: "비트코인", ETH: "이더리움", XRP: "리플", SOL: "솔라나", NEAR: "니어", ONDO: "온도", ENA: "에테나", CFG: "센트리퓨즈", MMT: "모멘텀" };
@@ -539,7 +549,7 @@ async function saveDecision(e) {
 }
 
 /* ── 전략별 ── */
-const PICKS = ["s12", "s13", "s14", "s29", "s30", "s31", "s32", "s34", "s36"];
+const PICKS = ["s12", "s13", "s14", "s29", "s30", "s31", "s32", "s34", "s36", "s38"];
 function renderPicks(d) {
   const by = Object.fromEntries((d.board || []).map((r) => [r.key, r]));
   if (!PICKS.includes(S.pick)) S.pick = PICKS[0];
@@ -567,7 +577,7 @@ function renderSlowCard(d, key) {
   const frozenLine = !fz ? "" : !fz.n ? `<p class="fine-note">첫 결정부터 내린 순간의 값으로 저장해 둡니다(판정은 저장한 결정으로).</p>` : fz.changed.length
     ? `<p class="warn-line">처음 저장한 결정과 지금 다시 계산한 결정이 다른 날이 있어요: ${fz.changed.map(esc).join(", ")}. 판정은 처음 저장한 결정으로 합니다(자료가 나중에 고쳐졌을 수 있음).</p>`
     : `<p class="fine-note">결정 ${num(fz.n)}번을 내린 순간의 값으로 저장해 두었고, 다시 계산해도 모두 같아요.</p>`;
-  const explain = { s13: explain13, s14: explain14, s12: explain12, s29: explain29, s30: explain30, s32: explain32, s31: explainBasket, s34: explain34, s36: explainBasket }[key](it.explain);
+  const explain = { s13: explain13, s14: explain14, s12: explain12, s29: explain29, s30: explain30, s32: explain32, s31: explainBasket, s34: explain34, s36: explainBasket, s38: explain38 }[key](it.explain);
   const trades = it.trades.slice(-8).reverse();
   const draw = [it, ...(it.controls || []).map((k) => items[k])].filter((v) => v && !v.error && v.curve.length > 1)
     .map((v) => ({ name: v.name, color: v === it ? "--accent" : "--ink-3", dash: v === it ? "" : SLOW_INFO[v.key].dash || "4 4", points: dayPoints(v.curve) }));
@@ -575,7 +585,7 @@ function renderSlowCard(d, key) {
     ${draw.length ? `<div class="svg-chart" id="detail-chart" role="img" aria-label="${esc(it.name)}과 비교 기준의 계좌 가치"></div><ul class="keys">${draw.map(keyItem).join("")}</ul>` : ""}
     <div class="two-col"><div>
       <h3 class="mini-title">지금 보유</h3><p class="chips">${holdingsLine(it)}</p>
-      <h3 class="mini-title">다음 판단</h3><p class="next-one"><b data-until="${until}">—</b> 뒤 · ${clock(until, true).slice(0, -3)}${key === "s12" ? " 무렵 (휴장이면 그 전 거래일)" : ""}</p>
+      <h3 class="mini-title">다음 판단</h3><p class="next-one"><b data-until="${until}">—</b> 뒤 · ${clock(until, true).slice(0, -3)}${key === "s38" ? " 무렵" : key === "s12" ? " 무렵 (휴장이면 그 전 거래일)" : ""}</p>
       <h3 class="mini-title">거래 기록 <small>비용 합계 ${won(it.total_cost)}</small></h3>
       ${trades.length ? `<ol class="timeline short">${trades.map((t) => `<li class="tl ${t.side === "buy" ? "buy" : "sell"}"><span class="when">${t.date} 아침</span><span class="what">${esc(t.name)} ${t.side === "buy" ? "삼" : "팖"} · ${won(t.amount)} · ${num(t.price, t.price >= 100 ? 0 : 2)}원에</span></li>`).join("")}</ol>`
     : `<p class="empty">아직 체결된 거래가 없어요</p>`}

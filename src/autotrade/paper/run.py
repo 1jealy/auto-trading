@@ -59,6 +59,28 @@ def etf_prices() -> Prices:
     return load_prices(slow.ETF5 + [slow.ETF_SAFE], ETF_FROM.strftime("%Y-%m-%d"), None, workers=3)
 
 
+_SMALL: dict = {"t": 0.0, "p": None}
+SMALL_EVERY = 3 * 3600.0  # 130여 개라 10분마다 받지 않는다. 결정은 가격과 상관없이 똑같이 나누기라 늦어도 달라지지 않음
+
+
+def small_prices(now: datetime | None = None) -> Prices:
+    """#38 회사들과 KODEX 코스닥150 일봉(거래가 멈춘 날은 비움). 세 시간에 한 번만 새로 받는다.
+
+    못 받은 회사도 빈 열로 남긴다: 빼 버리면 나머지의 비중이 그때그때 달라진다. 시작 전에는 받지 않고 빈 표를 준다.
+    """
+    codes = [*slow.exempt_list("exempt"), *slow.exempt_list("other"), slow.KQ150]
+    today = pd.Timestamp((now or datetime.now(timezone.utc)).astimezone(KST).date())
+    if today < slow.START_EXEMPT:
+        empty = pd.DataFrame(float("nan"), index=pd.DatetimeIndex([today - pd.Timedelta(days=1), today]), columns=codes)
+        return Prices(empty.copy(), empty)
+    if _SMALL["p"] is None or time.time() - _SMALL["t"] > SMALL_EVERY:
+        p = load_prices(codes, (slow.START_EXEMPT - pd.Timedelta(days=14)).strftime("%Y-%m-%d"), None,
+                        with_volume=True, drop_no_trade=True, workers=3, skip_errors=True)
+        _SMALL["p"] = Prices(p.open.reindex(columns=codes), p.close.reindex(columns=codes))
+        _SMALL["t"] = time.time()
+    return _SMALL["p"]
+
+
 def completed(prices: Prices, market: str, now: datetime | None = None) -> Prices:
     """끝난 봉까지만 남긴다 (판단 근거 표시용)."""
     now = now or datetime.now(timezone.utc)
@@ -82,6 +104,10 @@ def next_times(now: datetime | None = None) -> dict[str, float]:
     out = {"s13": day.timestamp(), "s14": monday.timestamp(), "s12": friday.timestamp()}
     first = (slow.START_NEW + timedelta(days=1)).tz_localize("UTC")  # 시작일 봉이 끝나는 때가 첫 결정
     out.update({k: max(day, first).timestamp() for k in ("s29", "s30", "s31", "s32", "s33", "s34", "s36")})
+    buy = slow.START_EXEMPT.tz_localize(KST) + timedelta(hours=15, minutes=30)
+    sell = (slow.START_EXEMPT + pd.offsets.BDay(slow.EXEMPT_HOLD + 3)).tz_localize(KST) + timedelta(hours=15, minutes=30)  # 설 연휴·삼일절 3일
+    if k < sell:
+        out["s38"] = (buy if k < buy else sell).timestamp()
     return out
 
 
@@ -276,10 +302,27 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
         p = need_etfs().select(["069500"])
         return finish("c_kodex", slow.replay("c_kodex", p), p, slow.ETF_NAMES)
 
+    def once(key: str, codes: dict[str, str]) -> dict:
+        p = small_prices()
+        p = p.select(codes)
+        res = slow.replay(key, p)
+        d = finish(key, res, p, codes)
+        opened = {tr["ticker"]: tr["price"] for tr in d["trades"] if tr["side"] == "buy"}
+        last, sold = p.close.ffill().iloc[-1], {tr["ticker"]: tr["price"] for tr in d["trades"] if tr["side"] == "sell"}
+        rows = sorted(({"name": codes[c], "ret": float(sold.get(c, last[c]) / px - 1)} for c, px in opened.items()), key=lambda r: -r["ret"])
+        rest = [r["ret"] for r in rows[3:]]
+        d["explain"] = {"n": len(codes), "missing": int(p.close.isna().all().sum()) if d["started"] else 0, "rows": rows if key == "s38" else [],
+                        "ex_top3": sum(rest) / len(rest) if rest else None, "names": list(codes.values()) if key == "s38" else []}
+        if key != "s38":  # 대조군은 종목이 100개 넘어 화면 자료가 커진다 → 보유·거래 목록은 줄여서 보낸다
+            d["holdings"], d["trades"] = [], d["trades"][-3:]
+        return d
+
     for key, fn in (("s14", s14), ("c_btc", c_btc), ("s13", s13), ("s12", s12), ("c_etf4", c_etf4), ("c_etf5", c_etf5),
                     ("c_kodex", c_kodex), ("s29", s29), ("s30", s30), ("s31", lambda: basket("s31", False)),
                     ("s32", s32), ("s33", lambda: basket("s33", True)), ("s34", s34),
-                    ("s36", lambda: basket("s36", True, flip=True)), ("c_usdt", c_usdt), ("c_btc2", c_btc2), ("c_coin10", c_coin10)):
+                    ("s36", lambda: basket("s36", True, flip=True)), ("c_usdt", c_usdt),
+                    ("s38", lambda: once("s38", slow.exempt_list("exempt"))), ("c_other38", lambda: once("c_other38", slow.exempt_list("other"))),
+                    ("c_kq150", lambda: once("c_kq150", {slow.KQ150: "KODEX 코스닥150"})), ("c_btc2", c_btc2), ("c_coin10", c_coin10)):
         guard(key, fn)
     return out
 

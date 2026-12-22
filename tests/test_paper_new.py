@@ -250,6 +250,7 @@ def _fake_market(monkeypatch, end="2026-12-27"):
 
     monkeypatch.setattr(run, "crypto_prices", crypto)
     monkeypatch.setattr(run, "etf_prices", lambda: (_ for _ in ()).throw(RuntimeError("안 씀")))
+    monkeypatch.setattr(run, "small_prices", lambda: (_ for _ in ()).throw(RuntimeError("안 씀")))
 
     class F:
         s = None
@@ -300,3 +301,84 @@ def test_opposite_account_is_hidden_from_home():
     class S:
         trades = staticmethod(lambda *a: [])
     assert [r["key"] for r in view.recent_moves(S(), "okx_swap", slow_d)] == ["s33"]
+
+
+# ── #38 면제된 회사 줍기 ──
+def test_equal_once_buys_next_open_and_sells_after_hold_days():
+    n = 60
+    idx = pd.bdate_range("2026-12-21", periods=n)
+    codes = [f"{i:06d}" for i in range(40)]  # 한 종목이 2.5% 라도(3% 미만) 사야 한다
+    c = pd.DataFrame({x: 1000.0 + np.arange(n) * (i % 3) for i, x in enumerate(codes)}, index=idx)
+    p = Prices(c - 0.5, c)
+    res = slow.replay("s38", p)
+    d_in = idx[idx >= slow.START_EXEMPT][0]
+    i = idx.get_loc(d_in)
+    assert list(res.decisions.index) == [d_in, idx[i + slow.EXEMPT_HOLD]]
+    buys, sells = res.trades[res.trades.side == "buy"], res.trades[res.trades.side == "sell"]
+    assert len(buys) == 40 and set(buys.date) == {idx[i + 1]} and set(sells.date) == {idx[i + 1 + slow.EXEMPT_HOLD]} and len(sells) == 40
+    assert buys.price.iloc[0] == p.open.iloc[i + 1, 0]
+    # 아직 파는 날이 안 왔으면 들고 있기만 하고, 중간에 더 사고팔지 않는다
+    mid = slow.replay("s38", p.until(idx[i + 20]))
+    assert set(mid.trades.side) == {"buy"} and len(mid.trades) == 40
+    # 시작 전에는 아무것도 안 한다
+    assert slow.replay("s38", p.until(idx[i - 1])).trades.empty
+
+
+def test_exempt_list_is_frozen():
+    """목록은 등록할 때 고정했다. 바꾸면 새 시도로 기록해야 한다."""
+    ex, other = slow.exempt_list("exempt"), slow.exempt_list("other")
+    assert (len(ex), len(other)) == (24, 110) and not set(ex) & set(other)
+    t = pd.read_csv(slow.EXEMPT_FILE, dtype={"code": str})
+    assert ((t["profit"] >= t["need"]) == (t["group"] == "exempt")).all()
+    assert (t["cap"] < t["market"].map({"KOSDAQ": 200, "KOSPI": 300})).all() and (t["value20"] >= 0.2).all()
+
+
+def test_compute_slow_runs_once_strategy(monkeypatch, tmp_path):
+    run, feeds = _fake_market(monkeypatch)
+    monkeypatch.setattr(run, "COINS_PATH", tmp_path / "c.json")
+    idx = pd.bdate_range("2026-12-21", "2027-01-20")
+    codes = [*slow.exempt_list("exempt"), *slow.exempt_list("other"), slow.KQ150]
+    c = pd.DataFrame({x: np.linspace(1000, 1000 + 10 * (i % 7), len(idx)) for i, x in enumerate(codes)}, index=idx)
+    c[codes[0]] = np.nan  # 하나는 못 받음 → 나머지 비중은 그대로 1/24
+    monkeypatch.setattr(run, "small_prices", lambda: Prices(c.copy(), c))
+    items = run.compute_slow(feeds)["items"]
+    a, b, k = items["s38"], items["c_other38"], items["c_kq150"]
+    assert not any(x.get("error") for x in (a, b, k))
+    assert a["explain"]["missing"] == 1 and len(a["explain"]["rows"]) == 23 and len(a["holdings"]) == 23
+    assert 0.035 < a["cash"] / a["value"] < 0.05
+    assert len(b["trades"]) == 3 and b["holdings"] == [] and len(k["trades"]) == 1
+
+
+def test_compute_slow_before_once_strategy_starts(monkeypatch, tmp_path):
+    from autotrade.paper.store import Store
+
+    run, feeds = _fake_market(monkeypatch)
+    real = pd.DataFrame(np.nan, index=pd.date_range("2026-12-22", periods=2),
+                        columns=[*slow.exempt_list("exempt"), *slow.exempt_list("other"), slow.KQ150])
+    monkeypatch.setattr(run, "small_prices", lambda: Prices(real.copy(), real))
+    monkeypatch.setattr(run, "crypto_prices", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("안 씀")))
+    x = run.compute_slow(feeds, Store(tmp_path / "t.db"))["items"]["s38"]
+    assert not x.get("error") and x["value"] == slow.CAPITAL and x["frozen"]["n"] == 0 and len(x["explain"]["names"]) == 24
+    assert x["explain"]["missing"] == 0
+
+
+def test_small_prices_does_not_download_before_start(monkeypatch):
+    from datetime import datetime, timezone
+
+    from autotrade.paper import run
+
+    monkeypatch.setattr(run, "load_prices", lambda *a, **k: (_ for _ in ()).throw(AssertionError("받으면 안 됨")))
+    p = run.small_prices(datetime(2026, 12, 23, 3, tzinfo=timezone.utc))
+    assert len(p.tickers) == 135
+    d = slow.summarize("s38", slow.replay("s38", p.select(list(slow.exempt_list("exempt")))), p)
+    assert d["value"] == slow.CAPITAL and not d["trades"] and not d["started"]
+
+
+def test_next_time_of_once_strategy():
+    from datetime import datetime, timezone
+
+    from autotrade.paper.run import next_times
+
+    at = lambda *a: next_times(datetime(*a, tzinfo=timezone.utc)).get("s38")  # noqa: E731
+    assert at(2026, 12, 23) == datetime(2027, 1, 4, 6, 30, tzinfo=timezone.utc).timestamp()
+    assert at(2027, 1, 5) == datetime(2027, 3, 4, 6, 30, tzinfo=timezone.utc).timestamp() and at(2027, 4, 1) is None

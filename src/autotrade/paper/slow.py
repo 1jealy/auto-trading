@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Sequence
 
 import pandas as pd
@@ -335,6 +336,40 @@ class TetherPark(Strategy):
         return pd.Series({self.asset: 1.0} if self.walk(history)[0] else {}, dtype=float)
 
 
+# ── #38 (한 번뿐인 사건): 정한 날 똑같이 나눠 사서 정한 날수 뒤 전부 판다 ──
+START_EXEMPT = pd.Timestamp("2027-01-04")  # 새 상장규정 시행 뒤 첫 거래일. 시행이 늦어지면 여기만 바꾼다(목록은 그대로)
+EXEMPT_HOLD = 40
+EXEMPT_FILE = Path(__file__).with_name("exempt38.csv")
+KQ150 = "229200"
+SMALL_COSTS = CostModel(commission=0.00015, sell_tax=0.0020, slippage=0.0050)  # 거래가 적은 작은 회사
+
+
+def exempt_list(group: str) -> dict[str, str]:
+    """등록할 때 고정한 회사 목록 {종목코드: 이름}. group: 'exempt'(면제) | 'other'(면제 안 됨)."""
+    t = pd.read_csv(EXEMPT_FILE, dtype={"code": str})
+    return dict(t[t["group"] == group].set_index("code")["name"])
+
+
+def once_dates(dates: pd.DatetimeIndex, start: pd.Timestamp, hold: int) -> list[pd.Timestamp]:
+    """[사기로 정하는 날, 팔기로 정하는 날]. 다음 날 시가에 체결되므로 hold 거래일 동안 들게 된다. 아직 안 온 날은 뺀다."""
+    i = int(dates.searchsorted(pd.Timestamp(start)))
+    return [dates[j] for j in (i, i + hold) if j < len(dates)]
+
+
+class EqualOnce(Strategy):
+    """들고 있지 않은 첫 결정에서 똑같이 나눠 사고, 그다음 결정에서 모두 판다(결정일은 once_dates)."""
+
+    name = "equal_once"
+
+    def __init__(self, start: pd.Timestamp = START_EXEMPT, hold: int = EXEMPT_HOLD) -> None:
+        self.start, self.hold = pd.Timestamp(start), hold
+
+    def target_weights(self, history: Prices) -> pd.Series:
+        if once_dates(history.dates, self.start, self.hold) != [history.dates[-1]]:  # 사는 날이 아니면(= 파는 날) 현금
+            return pd.Series(dtype=float)
+        return pd.Series(1.0 / len(history.tickers), index=history.tickers)
+
+
 class HoldFromStart(Strategy):
     """대조군: start 에 똑같이 나눠 사서 그냥 보유(다시 맞추지 않음 = 시작 뒤 가격 변화만큼 비중이 변한 상태를 목표로)."""
 
@@ -501,6 +536,7 @@ class SlowSpec:
     integer_shares: bool
     start: pd.Timestamp
     controls: tuple[str, ...] = ()  # 이겨야 하는 대조군 key (전부)
+    hold: int = 0  # 0 이 아니면 한 번 사서 이만큼(거래일) 들고 파는 전략
 
 
 SPECS = {
@@ -522,6 +558,9 @@ SPECS = {
     "s34": SlowSpec("s34", "#34 테더 김프 주차장", "strategy", "D", COIN_COSTS, False, START_NEW, ("c_usdt",)),
     "s36": SlowSpec("s36", "#36 내 판단 거꾸로", "strategy", "D", COIN_COSTS, False, START_NEW,
                     ("s31", "s33", "c_btc2", "c_coin10")),
+    "s38": SlowSpec("s38", "#38 면제된 회사 줍기", "strategy", "once", SMALL_COSTS, True, START_EXEMPT, ("c_kq150", "c_other38"), EXEMPT_HOLD),
+    "c_other38": SlowSpec("c_other38", "면제 안 된 회사 나눠 담기", "control", "once", SMALL_COSTS, True, START_EXEMPT, hold=EXEMPT_HOLD),
+    "c_kq150": SlowSpec("c_kq150", "KODEX 코스닥150 보유", "control", "once", ETF_COSTS, True, START_EXEMPT, hold=EXEMPT_HOLD),
     "c_usdt": SlowSpec("c_usdt", "테더 그냥 보유", "control", "D", COIN_COSTS, False, START_NEW),
     "c_btc2": SlowSpec("c_btc2", "비트코인 그냥 보유 (12-23부터)", "control", "D", COIN_COSTS, False, START_NEW),
     "c_coin10": SlowSpec("c_coin10", "코인 10개 그냥 보유", "control", "D", COIN_COSTS, False, START_NEW),
@@ -533,11 +572,14 @@ def make_strategy(key: str) -> Strategy:
             "c_btc": BuyAndHold, "c_etf4": BuyAndHold, "c_etf5": BuyAndHold, "c_kodex": BuyAndHold,
             "s29": FundingDip, "s30": KimchiDip, "s31": TrendBasket, "s32": VolTargetTrend,
             "s33": lambda: TrendBasket(use_overrides=True), "s34": TetherPark, "s36": lambda: TrendBasket(use_overrides=True),
-            "c_usdt": BuyAndHold, "c_btc2": BuyAndHold, "c_coin10": HoldFromStart}[key]()
+            "s38": EqualOnce, "c_other38": EqualOnce, "c_kq150": EqualOnce, "c_usdt": BuyAndHold, "c_btc2": BuyAndHold, "c_coin10": HoldFromStart}[key]()
 
 
 def replay(key: str, prices: Prices, capital: float = CAPITAL) -> BacktestResult:
     spec = SPECS[key]
+    if spec.hold:  # 정한 두 날에만 결정하고, 종목이 많아 한 종목이 3% 보다 작아도 산다
+        return run_backtest(prices, make_strategy(key), once_dates(prices.dates, spec.start, spec.hold), spec.costs, capital,
+                            integer_shares=spec.integer_shares)
     return run_backtest(prices, StartAt(make_strategy(key), spec.start), spec.freq, spec.costs, capital,
                         integer_shares=spec.integer_shares, min_trade_frac=0.03)
 
@@ -576,6 +618,8 @@ def decisions(key: str, res: BacktestResult) -> dict[str, dict[str, float]]:
     """시작일 이후 결정일별 목표 비중 {날짜: {종목: 비중}} (0 인 종목은 뺀다). 결정을 그때그때 저장해 두는 데 쓴다."""
     spec = SPECS[key]
     out = {}
+    if res.decisions.empty:  # 아직 결정한 적이 없음(#38 시작 전)
+        return out
     for d, row in res.decisions.loc[res.decisions.index >= spec.start].iterrows():
         out[d.strftime("%Y-%m-%d")] = {t: round(float(w), 4) for t, w in row.items() if pd.notna(w) and abs(w) > 1e-9}
     return out
