@@ -166,6 +166,180 @@ class FundingKimchi(Strategy):
         return pd.Series({self.asset: 1.0} if holding else {}, dtype=float)
 
 
+# ── #29 ~ #33 (2026-12-22 등록, 앞으로의 데이터로 먼저 시험) ──
+START_NEW = pd.Timestamp("2026-12-23")
+COINS10 = ["KRW-BTC", "KRW-XRP", "KRW-ETH", "KRW-O", "KRW-SOL", "KRW-NEAR", "KRW-MMT", "KRW-ONDO", "KRW-ENA", "KRW-CFG"]
+OVR = "_ovr_"  # #33 사람 판단을 가격 표의 열로 넘긴다: 1 = 고정, -1 = 금지, 0 = 규칙대로
+
+
+def prev_quantile(s: pd.Series, q: float, n: int = 90) -> pd.Series:
+    """그날을 뺀 직전 n일 값의 q 분위."""
+    return s.shift(1).rolling(n, min_periods=n).quantile(q)
+
+
+def _num(v) -> float | None:
+    return None if v is None or pd.isna(v) else float(v)
+
+
+class FundingDip(Strategy):
+    """#29: 펀딩 평균이 직전 90일 하위 10% 이하인 날 사고, 마지막 신호 뒤 3일 지나면 판다."""
+
+    name = "funding_dip"
+    Q, HOLD = 0.10, 3
+
+    def __init__(self, start: pd.Timestamp = START_NEW, asset: str = BTC) -> None:
+        self.start, self.asset = pd.Timestamp(start), asset
+
+    def walk(self, history: Prices) -> tuple[bool, dict | None]:
+        f = history.close[FUNDING]
+        line = prev_quantile(f, self.Q)
+        holding, left, last = False, 0, None
+        for d in f.loc[self.start:].index:
+            sig = pd.notna(f[d]) and pd.notna(line[d]) and f[d] <= line[d]
+            if sig:
+                holding, left = True, self.HOLD
+            elif holding:
+                left -= 1
+                holding = left > 0
+            last = {"date": d, "signal": bool(sig), "holding": holding, "left": left if holding else 0,
+                    "funding": _num(f[d]), "line": _num(line[d])}
+        return holding, last
+
+    def target_weights(self, history: Prices) -> pd.Series:
+        return pd.Series({self.asset: 1.0} if self.walk(history)[0] else {}, dtype=float)
+
+
+class KimchiDip(Strategy):
+    """#30: 김프가 직전 90일 하위 10% 이하면 사고, 가운데 값 이상으로 돌아오거나 7일 지나면 판다."""
+
+    name = "kimchi_dip"
+    Q, DAYS = 0.10, 7
+
+    def __init__(self, start: pd.Timestamp = START_NEW, asset: str = BTC) -> None:
+        self.start, self.asset = pd.Timestamp(start), asset
+
+    def walk(self, history: Prices) -> tuple[bool, dict | None]:
+        k = history.close[KIMCHI]
+        low, mid = prev_quantile(k, self.Q), prev_quantile(k, 0.5)
+        holding, since, last = False, None, None
+        for d in k.loc[self.start:].index:
+            ok = pd.notna(k[d]) and pd.notna(low[d]) and pd.notna(mid[d])
+            if ok and holding and (k[d] >= mid[d] or (d - since).days >= self.DAYS):
+                holding, since = False, None
+            elif ok and not holding and k[d] <= low[d]:
+                holding, since = True, d
+            last = {"date": d, "holding": holding, "since": since, "kimchi": _num(k[d]), "low": _num(low[d]),
+                    "mid": _num(mid[d])}
+        return holding, last
+
+    def target_weights(self, history: Prices) -> pd.Series:
+        return pd.Series({self.asset: 1.0} if self.walk(history)[0] else {}, dtype=float)
+
+
+class TrendBasket(Strategy):
+    """#31·#33: 10칸 10%씩, 코인마다 60일선 ±2% 띠, 비트코인이 60일선 아래면 알트도 안 듦. use_overrides=True 면 #33."""
+
+    name = "trend_basket"
+    MA, BAND = 60, 0.02
+
+    def __init__(self, start: pd.Timestamp = START_NEW, coins: Sequence[str] = COINS10, btc: str = BTC,
+                 use_overrides: bool = False) -> None:
+        self.start, self.coins, self.btc, self.use_overrides = pd.Timestamp(start), list(coins), btc, use_overrides
+
+    def walk(self, history: Prices) -> tuple[dict[str, bool], list[dict]]:
+        c = history.close
+        ma = c[self.coins].rolling(self.MA, min_periods=self.MA).mean()
+        rule = {x: False for x in self.coins}
+        final = dict(rule)
+        rows: list[dict] = []
+        for d in c.loc[self.start:].index:
+            b, bm = c.at[d, self.btc], ma.at[d, self.btc]
+            btc_in = pd.notna(b) and pd.notna(bm) and b > bm
+            btc_out = not (pd.notna(b) and pd.notna(bm)) or b < bm * (1 - self.BAND)
+            rows = []
+            for x in self.coins:
+                p, m = c.at[d, x], ma.at[d, x]
+                if pd.isna(p) or pd.isna(m):
+                    rule[x] = False
+                elif rule[x] and (p < m * (1 - self.BAND) or btc_out):
+                    rule[x] = False
+                elif not rule[x] and btc_in and p > m * (1 + self.BAND):
+                    rule[x] = True
+                ovr = 0
+                if self.use_overrides and f"{OVR}{x}" in c.columns and pd.notna(c.at[d, f"{OVR}{x}"]):
+                    ovr = int(c.at[d, f"{OVR}{x}"])
+                final[x] = True if ovr == 1 else False if ovr == -1 else rule[x]
+                rows.append({"ticker": x, "close": _num(p), "ma": _num(m), "rule": rule[x], "override": ovr, "hold": final[x]})
+            rows.append({"ticker": "_btc", "btc_in": bool(btc_in), "btc_out": bool(btc_out), "date": d})
+        return final, rows
+
+    def target_weights(self, history: Prices) -> pd.Series:
+        final, _ = self.walk(history)
+        return pd.Series({x: 1.0 / len(self.coins) for x, h in final.items() if h}, dtype=float)
+
+
+class VolTargetTrend(Strategy):
+    """#32: 비트코인 60일선 ±2% 띠 위면 보유, 비중 = min(1, 연 50% ÷ 최근 20일 흔들림)."""
+
+    name = "vol_target_trend"
+    MA, BAND, TARGET, VOL_N = 60, 0.02, 0.50, 20
+
+    def __init__(self, start: pd.Timestamp = START_NEW, asset: str = BTC) -> None:
+        self.start, self.asset = pd.Timestamp(start), asset
+
+    def walk(self, history: Prices) -> tuple[float, dict | None]:
+        c = history.close[self.asset]
+        ma = c.rolling(self.MA, min_periods=self.MA).mean()
+        vol = c.pct_change().rolling(self.VOL_N, min_periods=self.VOL_N).std() * (365 ** 0.5)
+        holding, last = False, None
+        for d in c.loc[self.start:].index:
+            if pd.notna(c[d]) and pd.notna(ma[d]):
+                if holding and c[d] < ma[d] * (1 - self.BAND):
+                    holding = False
+                elif not holding and c[d] > ma[d] * (1 + self.BAND):
+                    holding = True
+            w = min(1.0, self.TARGET / vol[d]) if holding and pd.notna(vol[d]) and vol[d] > 0 else 0.0
+            last = {"date": d, "holding": holding, "weight": w, "close": _num(c[d]), "ma": _num(ma[d]), "vol": _num(vol[d])}
+        return (last or {}).get("weight", 0.0), last
+
+    def target_weights(self, history: Prices) -> pd.Series:
+        w, _ = self.walk(history)
+        return pd.Series({self.asset: w} if w > 0 else {}, dtype=float)
+
+
+class HoldFromStart(Strategy):
+    """대조군: start 에 똑같이 나눠 사서 그냥 보유(다시 맞추지 않음 = 시작 뒤 가격 변화만큼 비중이 변한 상태를 목표로)."""
+
+    name = "hold_from_start"
+
+    def __init__(self, start: pd.Timestamp = START_NEW) -> None:
+        self.start = pd.Timestamp(start)
+
+    def target_weights(self, history: Prices) -> pd.Series:
+        c = history.close
+        base = c.loc[self.start:].iloc[0] if len(c.loc[self.start:]) else c.iloc[-1]
+        rel = (c.iloc[-1] / base).dropna()
+        rel = rel[[t for t in rel.index if not str(t).startswith("_")]]
+        return rel / rel.sum() if len(rel) else pd.Series(dtype=float)
+
+
+def with_overrides(prices: Prices, events: list[tuple[float, str, int]], coins: Sequence[str] = COINS10) -> Prices:
+    """#33: 사람 판단 [(누른 시각 epoch, 코인, 1/−1/0)] → 날짜 D 에는 D 캔들이 끝나는 시각 전에 누른 마지막 값."""
+    close, open_ = prices.close.copy(), prices.open.copy()
+    ends = [(d + pd.Timedelta(days=1)).timestamp() for d in close.index]
+    for x in coins:
+        ev = sorted((t, a) for t, c, a in events if c == x)
+        col, j, cur = [], 0, 0
+        for e in ends:
+            while j < len(ev) and ev[j][0] < e:
+                cur = ev[j][1]
+                j += 1
+            col.append(cur)
+        close[f"{OVR}{x}"] = col
+        open_[f"{OVR}{x}"] = float("nan")
+    return Prices(open_, close)
+
+
 # ── 자료 만들기 ──
 def funding_average(funding: pd.Series, dates: pd.DatetimeIndex, count: int = 9) -> pd.Series:
     """날짜 D(UTC) 캔들이 끝나는 시각 **이전에** 확정된 최근 count 회 펀딩비의 평균. 자료가 끊겼으면 NaN."""
@@ -222,12 +396,23 @@ SPECS = {
     "c_etf4": SlowSpec("c_etf4", "ETF 4개 나눠 담기", "control", "D", ETF_COSTS, True, START_ETF),
     "c_etf5": SlowSpec("c_etf5", "ETF 5개 나눠 담기 (금 포함)", "control", "D", ETF_COSTS, True, START_ETF),
     "c_kodex": SlowSpec("c_kodex", "KODEX 200 보유", "control", "D", ETF_COSTS, True, START_ETF),
+    "s29": SlowSpec("s29", "#29 펀딩비 바닥 매수", "strategy", "D", COIN_COSTS, False, START_NEW, ("c_btc2",)),
+    "s30": SlowSpec("s30", "#30 김프 바닥 매수", "strategy", "D", COIN_COSTS, False, START_NEW, ("c_btc2",)),
+    "s31": SlowSpec("s31", "#31 코인 10개 + 60일선 + 비트코인 필터", "strategy", "D", COIN_COSTS, False, START_NEW,
+                    ("c_btc2", "c_coin10")),
+    "s32": SlowSpec("s32", "#32 비트코인 추세 + 흔들림 맞춤", "strategy", "D", COIN_COSTS, False, START_NEW, ("c_btc2",)),
+    "s33": SlowSpec("s33", "#33 코인 10개 + 사람 판단", "strategy", "D", COIN_COSTS, False, START_NEW,
+                    ("s31", "c_btc2", "c_coin10")),
+    "c_btc2": SlowSpec("c_btc2", "비트코인 그냥 보유 (12-23부터)", "control", "D", COIN_COSTS, False, START_NEW),
+    "c_coin10": SlowSpec("c_coin10", "코인 10개 그냥 보유", "control", "D", COIN_COSTS, False, START_NEW),
 }
 
 
 def make_strategy(key: str) -> Strategy:
     return {"s12": InverseVolTrend, "s14": WeeklySharpeRotation, "s13": lambda: FundingKimchi(START_COIN),
-            "c_btc": BuyAndHold, "c_etf4": BuyAndHold, "c_etf5": BuyAndHold, "c_kodex": BuyAndHold}[key]()
+            "c_btc": BuyAndHold, "c_etf4": BuyAndHold, "c_etf5": BuyAndHold, "c_kodex": BuyAndHold,
+            "s29": FundingDip, "s30": KimchiDip, "s31": TrendBasket, "s32": VolTargetTrend,
+            "s33": lambda: TrendBasket(use_overrides=True), "c_btc2": BuyAndHold, "c_coin10": HoldFromStart}[key]()
 
 
 def replay(key: str, prices: Prices, capital: float = CAPITAL) -> BacktestResult:

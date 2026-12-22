@@ -40,6 +40,13 @@ const SLOW_INFO = {
   c_etf4: { color: "--ink-3", dash: "7 4" },
   c_etf5: { color: "--ink-3", dash: "12 3 2 3" },
   c_kodex: { color: "--ink-3", dash: "2 4" },
+  s29: { desc: "선물 펀딩비가 최근 90일 중 하위 10%로 떨어진 날(공매도가 몰림) 비트코인을 사고, 신호가 끊긴 뒤 3일 지나면 팝니다. 매일 아침 9시.", color: "--s-d" },
+  s30: { desc: "김치 프리미엄이 최근 90일 중 하위 10%로 떨어지면(국내에서만 던짐) 비트코인을 사고, 평소 수준(가운데 값)으로 돌아오거나 7일이 지나면 팝니다.", color: "--s-e" },
+  s31: { desc: "큰 코인 10개에 10%씩. 비트코인이 60일 평균 위이고 그 코인이 60일 평균보다 2% 넘게 위면 사고, 2% 넘게 아래로 내려가면 팝니다.", color: "--s-f" },
+  s32: { desc: "비트코인이 60일 평균 위(±2% 띠)일 때만 보유하되, 최근 20일 흔들림이 클수록 덜 담습니다(연 50% 흔들림 기준).", color: "--s-a", dash: "6 3" },
+  s33: { desc: "#31과 같은 규칙에 내 판단을 더합니다. 코인마다 '금지'·'고정'을 누르면 다음 결정부터 반영되고, 누른 시각과 이유가 남습니다.", color: "--s-c", dash: "6 3" },
+  c_btc2: { color: "--ink-3", dash: "1 3" },
+  c_coin10: { color: "--ink-3", dash: "9 3" },
 };
 const SCALP_NAMES = { s17: "#17 틈 단타 (정식)", s18: "#18 비용을 넘는 틈만 자주", s21: "#21 극도로 낮춘 단타 (코인 전부)" };
 
@@ -310,11 +317,59 @@ function explain12(x) {
     <div class="table-scroll"><table class="cost tbl-s"><thead><tr><th scope="col">자산</th><th scope="col">하루 흔들림</th><th scope="col">기본 비중</th><th scope="col">120일 평균 대비</th><th scope="col">지금 계산하면</th></tr></thead><tbody>${
     x.rows.map((r) => `<tr><th scope="row">${esc(r.name)}</th><td>${pct(r.vol, 2, false)}</td><td>${pct(r.base, 0, false)}</td><td data-dir="${dirOf(r.close / r.ma - 1)}">${pct(r.close / r.ma - 1, 1)}</td><td>${r.hold ? "담음" : "<b>단기채권으로</b>"}</td></tr>`).join("")}</tbody></table></div>`;
 }
+function explain29(x) {
+  if (!x) return `<p class="empty">자료가 모자라요 (펀딩비 90일치가 쌓이면 판단)</p>`;
+  return `<p class="fine-note">${x.date} 캔들 마감 기준 · ${x.holding ? `들고 있어요 (신호 없이 ${x.left}일 더 지나면 팝니다)` : "쉬는 중"}</p>
+    <ul class="check-list crit"><li class="check ${x.signal ? "ok" : "no"}">${icon(x.signal ? "ok" : "no")}<div><p class="check-title">펀딩비가 90일 중 하위 10% 이하</p><p class="check-detail">최근 9회 평균 ${pct(x.funding, 4)} · 하위 10% 선 ${pct(x.line, 4)}</p></div></li></ul>`;
+}
+function explain30(x) {
+  if (!x) return `<p class="empty">자료가 모자라요</p>`;
+  const buy = x.kimchi != null && x.low != null && x.kimchi <= x.low;
+  return `<p class="fine-note">${x.date} 캔들 마감 기준 · ${x.holding ? `들고 있어요 (${x.since} 결정으로 삼. 김프가 ${pct(x.mid, 2)} 이상이 되거나 7일 지나면 팝니다)` : "쉬는 중"}</p>
+    <ul class="check-list crit"><li class="check ${buy ? "ok" : "no"}">${icon(buy ? "ok" : "no")}<div><p class="check-title">김치 프리미엄이 90일 중 하위 10% 이하</p><p class="check-detail">지금 ${pct(x.kimchi, 2)} · 하위 10% 선 ${pct(x.low, 2)} · 가운데 값 ${pct(x.mid, 2)}</p></div></li></ul>`;
+}
+function explain32(x) {
+  if (!x) return `<p class="empty">자료가 모자라요</p>`;
+  return `<p class="fine-note">${x.date} 캔들 마감 기준 · ${x.holding ? `보유 비중 <b>${pct(x.weight, 0, false)}</b>` : "쉬는 중"}</p>
+    <ul class="check-list crit"><li class="check ${x.holding ? "ok" : "no"}">${icon(x.holding ? "ok" : "no")}<div><p class="check-title">60일 평균 띠 위</p><p class="check-detail">종가 ${num(x.close)}원 · 60일 평균 ${num(x.ma)}원 (사려면 +2% 위, 팔려면 −2% 아래)</p></div></li>
+    <li class="check ok">${icon("ok")}<div><p class="check-title">최근 20일 흔들림(연환산)</p><p class="check-detail">${pct(x.vol, 0, false)} → 담을 비중 ${pct(Math.min(1, 0.5 / (x.vol || 1)), 0, false)}</p></div></li></ul>`;
+}
+const OVR_NAME = { 1: "고정", "-1": "금지", 0: "규칙대로" };
+function explainBasket(x, key, it) {
+  if (!x || !x.rows) return `<p class="empty">자료가 모자라요</p>`;
+  const human = key === "s33";
+  const head = `<p class="fine-note">${x.as_of} 마감 기준 · 비트코인 ${x.btc_in ? "60일 평균 위 (알트도 살 수 있음)" : x.btc_out ? "60일 평균 2% 넘게 아래 (전부 쉼)" : "띠 안 (새로 사지 않음)"}</p>`;
+  const rows = x.rows.map((r) => {
+    const gap = r.close && r.ma ? r.close / r.ma - 1 : null;
+    const btns = human ? `<td class="ovr">${[[0, "규칙대로"], [-1, "금지"], [1, "고정"]].map(([a, t]) =>
+      `<button type="button" class="btn-ovr${r.override === a ? " on" : ""}" data-coin="${r.ticker}" data-action="${a}">${t}</button>`).join("")}</td>` : "";
+    return `<tr><th scope="row">${r.ticker.replace("KRW-", "")}</th><td data-dir="${dirOf(gap)}">${pct(gap, 1)}</td><td>${r.rule ? "담음" : "쉼"}</td>${human ? `<td>${r.override ? `<b>${OVR_NAME[r.override]}</b>` : "—"}</td>` : ""}<td>${r.hold ? "<b>보유</b>" : "현금"}</td>${btns}</tr>`;
+  }).join("");
+  const log = human && it && it.overrides && it.overrides.length
+    ? `<h3 class="mini-title">내가 누른 기록</h3><ol class="timeline short">${it.overrides.slice().reverse().map((o) => `<li class="tl"><span class="when">${clock(o.t, true).slice(0, -3)}</span><span class="what">${o.coin.replace("KRW-", "")} ${OVR_NAME[o.action]}${o.reason ? ` · ${esc(o.reason)}` : ""}</span></li>`).join("")}</ol>` : "";
+  return `${head}<div class="table-scroll"><table class="cost tbl-s"><thead><tr><th scope="col">코인</th><th scope="col">60일 평균 대비</th><th scope="col">규칙</th>${human ? '<th scope="col">내 판단</th>' : ""}<th scope="col">결과</th>${human ? '<th scope="col">바꾸기</th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>
+    ${human ? '<p class="fine-note">누르면 이유를 묻고, 다음 계산(10분 안) 뒤 첫 결정(한국 아침 9시)부터 반영돼요. 모의 투자 기록일 뿐 주문이 아닙니다.</p>' : ""}${log}`;
+}
+async function sendOverride(coin, action) {
+  const reason = action === 0 ? "" : (prompt(`${coin.replace("KRW-", "")}을(를) '${OVR_NAME[action]}'으로 바꾸는 이유를 한 줄로 적어 주세요 (나중에 돌아볼 때 씁니다)`) ?? null);
+  if (reason === null) return;
+  try {
+    const r = await fetch("/api/override", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "paper" },
+      body: JSON.stringify({ key: "s33", coin, action, reason }) });
+    const b = await r.json().catch(() => ({}));
+    alert(r.ok ? b.note : (b.error || `실패 (HTTP ${r.status})`));
+  } catch (e) { alert(`보내지 못했어요: ${e.message}`); }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".btn-ovr");
+  if (b) sendOverride(b.dataset.coin, Number(b.dataset.action));
+});
 function renderSlowCard(d, key) {
   const box = document.querySelector(`.slow-card[data-key="${key}"]`);
   const items = (d.slow && d.slow.items) || {}, it = items[key];
   if (!changed(`slow-${key}`, [it, d.slow && d.slow.next])) return;
-  const title = (it && it.name) || { s12: "#12 흔들림 맞춰 나눠 담기 + 주식 방어", s13: "#13 펀딩비·김치 프리미엄", s14: "#14 코인 4개 주간 갈아타기" }[key];
+  const title = (it && it.name) || { s12: "#12 흔들림 맞춰 나눠 담기 + 주식 방어", s13: "#13 펀딩비·김치 프리미엄", s14: "#14 코인 4개 주간 갈아타기",
+    s29: "#29 펀딩비 바닥 매수", s30: "#30 김프 바닥 매수", s31: "#31 코인 10개 + 60일선 + 비트코인 필터", s32: "#32 비트코인 추세 + 흔들림 맞춤", s33: "#33 코인 10개 + 사람 판단" }[key];
   const head = (chip) => `<div class="card-head"><h2 class="card-title">${esc(title)}</h2>${chip}</div><p class="card-sub">${SLOW_INFO[key].desc}</p>`;
   if (!it) { box.innerHTML = `${head("")}<p class="empty">엔진이 한 번 계산하면 보여요 (켠 뒤 1분쯤)</p>`; return; }
   if (it.error) {
@@ -335,7 +390,8 @@ function renderSlowCard(d, key) {
   const frozenLine = !fz ? "" : !fz.n ? `<p class="fine-note">첫 결정부터 내린 순간의 값으로 저장해 둡니다(판정은 저장한 결정으로).</p>` : fz.changed.length
     ? `<p class="warn-line">처음 저장한 결정과 지금 다시 계산한 결정이 다른 날이 있어요: ${fz.changed.map(esc).join(", ")}. 판정은 처음 저장한 결정으로 합니다(자료가 나중에 고쳐졌을 수 있음).</p>`
     : `<p class="fine-note">결정 ${num(fz.n)}번을 내린 순간의 값으로 저장해 두었고, 다시 계산해도 모두 같아요.</p>`;
-  const explain = { s13: explain13, s14: explain14, s12: explain12 }[key](it.explain);
+  const explain = { s13: explain13, s14: explain14, s12: explain12, s29: explain29, s30: explain30, s32: explain32,
+    s31: (x) => explainBasket(x, "s31", it), s33: (x) => explainBasket(x, "s33", it) }[key](it.explain);
   const trades = it.trades.slice(-8).reverse();
   box.innerHTML = `${head(`<span class="chip">${it.trades.length ? "진행 중" : `${it.start} 시작`}</span>`)}
     <div class="tiles">${tiles.map(([l, v, sub]) => `<div class="tile"><span class="tile-label">${esc(l)}</span><b>${v}</b><small>${sub}</small></div>`).join("")}</div>
@@ -417,7 +473,7 @@ function render(d) {
   renderEngine(d); renderRank(d); renderLive(d); renderRadar(d);
   $("card-s21").hidden = !d.scalp.s21;  // #21 은 취소됨 — 켜져 있을 때만 보임
   renderScalp(d, "s21"); renderScalp(d, "s18"); renderScalp(d, "s17");
-  renderEquity(d); ["s13", "s14", "s12"].forEach((k) => renderSlowCard(d, k));
+  renderEquity(d); ["s13", "s14", "s12", "s29", "s30", "s31", "s32", "s33"].forEach((k) => renderSlowCard(d, k));
   renderCosts(d);
   renderNews(d);
 }

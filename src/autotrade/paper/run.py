@@ -75,7 +75,9 @@ def next_times(now: datetime | None = None) -> dict[str, float]:
     friday = (k + timedelta(days=(4 - k.weekday()) % 7)).replace(hour=15, minute=30, second=0, microsecond=0)
     if friday <= k:
         friday += timedelta(days=7)
-    return {"s13": day.timestamp(), "s14": monday.timestamp(), "s12": friday.timestamp()}
+    out = {"s13": day.timestamp(), "s14": monday.timestamp(), "s12": friday.timestamp()}
+    out.update({k: day.timestamp() for k in ("s29", "s30", "s31", "s32", "s33")})
+    return out
 
 
 FUNDING_SOURCE = "okx_swap"
@@ -136,6 +138,79 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
         d["explain"] = last
         return d
 
+    # ── #29 ~ #33 ──
+    fk: dict = {}
+
+    def need_fk() -> Prices:
+        """#29·#30: 비트코인 일봉 + 펀딩 평균 + 김프 (#13과 같은 자료)."""
+        if "p" not in fk:
+            funding = feeds.funding()
+            if store is not None:
+                store.add_funding(funding, FUNDING_SOURCE)
+                funding = store.funding(FUNDING_SOURCE)
+            fk["p"] = slow.with_funding_kimchi(need_coins().select([slow.BTC]), funding, feeds.usdt_daily(),
+                                               feeds.usdkrw_daily())
+        return fk["p"]
+
+    def pv(p: Prices) -> pd.Timestamp:
+        """시작 전에도 '지금 계산하면'을 보여 주려고, 시작일과 마지막 끝난 봉 중 이른 날부터 따라간다(표시용, 결정·판정과 무관)."""
+        return min(slow.START_NEW, completed(p, "coin").dates[-1])
+
+    def explain_of(last: dict | None) -> dict | None:
+        if not last:
+            return None
+        return {k: (v.strftime("%Y-%m-%d") if hasattr(v, "strftime") else v) for k, v in last.items()}
+
+    def s29() -> dict:
+        p = need_fk()
+        d = finish("s29", slow.replay("s29", p), p)
+        d["explain"] = explain_of(slow.FundingDip(pv(p)).walk(completed(p, "coin"))[1])
+        return d
+
+    def s30() -> dict:
+        p = need_fk()
+        d = finish("s30", slow.replay("s30", p), p)
+        d["explain"] = explain_of(slow.KimchiDip(pv(p)).walk(completed(p, "coin"))[1])
+        return d
+
+    c10: dict = {}
+
+    def need_coins10() -> Prices:
+        if "p" not in c10:
+            c10["p"] = crypto_prices(slow.COINS10, session=feeds.s)
+        return c10["p"]
+
+    def basket(key: str, use_overrides: bool) -> dict:
+        p = need_coins10()
+        events = []
+        if use_overrides and store is not None:
+            ov = store.overrides(key)
+            events = [(o["t"], o["coin"], int(o["action"])) for o in ov]
+            p = slow.with_overrides(p, events)
+        d = finish(key, slow.replay(key, p), p)
+        _, rows = slow.TrendBasket(pv(p), use_overrides=use_overrides).walk(completed(p, "coin"))
+        btc = next((r for r in rows if r["ticker"] == "_btc"), None)
+        d["explain"] = {"as_of": btc["date"].strftime("%Y-%m-%d") if btc else None,
+                        "btc_in": btc["btc_in"] if btc else None, "btc_out": btc["btc_out"] if btc else None,
+                        "rows": [r for r in rows if r["ticker"] != "_btc"]}
+        if use_overrides and store is not None:
+            d["overrides"] = store.overrides(key)[-20:]
+        return d
+
+    def s32() -> dict:
+        p = need_coins().select([slow.BTC])
+        d = finish("s32", slow.replay("s32", p), p)
+        d["explain"] = explain_of(slow.VolTargetTrend(pv(p)).walk(completed(p, "coin"))[1])
+        return d
+
+    def c_btc2() -> dict:
+        p = need_coins().select([slow.BTC])
+        return finish("c_btc2", slow.replay("c_btc2", p), p)
+
+    def c_coin10() -> dict:
+        p = need_coins10()
+        return finish("c_coin10", slow.replay("c_coin10", p), p)
+
     etfs: Prices | None = None
     try:
         etfs = etf_prices()
@@ -170,7 +245,8 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
         return finish("c_kodex", slow.replay("c_kodex", p), p, slow.ETF_NAMES)
 
     for key, fn in (("s14", s14), ("c_btc", c_btc), ("s13", s13), ("s12", s12), ("c_etf4", c_etf4), ("c_etf5", c_etf5),
-                    ("c_kodex", c_kodex)):
+                    ("c_kodex", c_kodex), ("s29", s29), ("s30", s30), ("s31", lambda: basket("s31", False)),
+                    ("s32", s32), ("s33", lambda: basket("s33", True)), ("c_btc2", c_btc2), ("c_coin10", c_coin10)):
         guard(key, fn)
     return out
 

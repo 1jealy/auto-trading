@@ -23,6 +23,9 @@
   --s-a: #1baf7a;
   --s-b: #eb6834;
   --s-c: #6250d6;
+  --s-d: #b8860b;
+  --s-e: #d6336c;
+  --s-f: #1c7ed6;
   --ok: #0a8a0a;
   --warn: #b77a00;
   --bad: #d03b3b;
@@ -55,6 +58,9 @@
   --s-a: #199e70;
   --s-b: #d95926;
   --s-c: #9085e9;
+  --s-d: #e0b84a;
+  --s-e: #f06595;
+  --s-f: #5aa9f0;
     --ok: #3fbf3f;
     --warn: #e8a92a;
     --bad: #e66767;
@@ -85,6 +91,9 @@
   --s-a: #199e70;
   --s-b: #d95926;
   --s-c: #9085e9;
+  --s-d: #e0b84a;
+  --s-e: #f06595;
+  --s-f: #5aa9f0;
   --ok: #3fbf3f;
   --warn: #e8a92a;
   --bad: #e66767;
@@ -837,3 +846,9 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
   .explore-note { margin: 8px 16px 0; }
   .sec-title small { display: block; margin: 2px 0 0; }
 }
+
+/* #33 사람 판단 버튼 */
+.ovr { white-space: nowrap; }
+.btn-ovr { font: inherit; font-size: 12px; padding: 3px 8px; margin-left: 4px; border-radius: 999px; border: 1px solid var(--line, #8884); background: transparent; color: var(--ink-2); cursor: pointer; }
+.btn-ovr.on { background: var(--surface-2); color: var(--ink-1, inherit); font-weight: 700; border-color: currentColor; }
+.btn-ovr:focus-visible { outline: 2px solid var(--s-c); outline-offset: 1px; }

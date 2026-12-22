@@ -152,6 +152,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         url = urllib.parse.urlsplit(self.path)
+        if url.path == "/api/override":
+            return self._override()
         if url.path != "/login":
             return self._json(HTTPStatus.NOT_FOUND, {"error": "알 수 없는 요청입니다"})
         length = min(int(self.headers.get("Content-Length", 0) or 0), 2048)
@@ -218,6 +220,26 @@ class Handler(SimpleHTTPRequestHandler):
                 data["source"] = f.name
                 return self._json(HTTPStatus.OK, data)
         return self._json(HTTPStatus.NOT_FOUND, {"error": "계좌 파일이 없습니다"})
+
+    # ── #33 사람 판단 (모의 투자 기록에 남길 뿐, 주문 아님) ──
+    def _override(self):
+        if not self._authed():
+            return self._json(HTTPStatus.UNAUTHORIZED, {"error": "PIN 을 먼저 입력해 주세요"})
+        if self.headers.get("X-Requested-With") != "paper":  # 다른 사이트에서 몰래 보내는 요청 막기
+            return self._json(HTTPStatus.FORBIDDEN, {"error": "허용되지 않은 요청입니다"})
+        try:
+            length = min(int(self.headers.get("Content-Length", 0) or 0), 4096)
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            store = paper_store()
+            from autotrade.paper import slow
+
+            key, coin, action = body.get("key"), body.get("coin"), int(body.get("action"))
+            if key != "s33" or coin not in slow.COINS10 or action not in (1, -1, 0):
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "잘못된 값입니다"})
+            store.add_override(key, coin, action, str(body.get("reason") or "")[:300])
+            return self._json(HTTPStatus.OK, {"ok": True, "note": "다음 계산(10분 안) 뒤 첫 결정부터 반영돼요"})
+        except (ValueError, TypeError) as e:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": f"잘못된 요청: {e}"})
 
     # ── 모의 투자 기록 (읽기 전용) ──
     def _arb(self, data: bool = False):

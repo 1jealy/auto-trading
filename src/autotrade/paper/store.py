@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS uptime (id INTEGER PRIMARY KEY, start REAL, last REAL
 CREATE TABLE IF NOT EXISTS refills (id INTEGER PRIMARY KEY, key TEXT, source TEXT, t REAL, amount REAL);
 CREATE TABLE IF NOT EXISTS funding (t REAL PRIMARY KEY, rate REAL, source TEXT);
 CREATE TABLE IF NOT EXISTS decisions (key TEXT, day TEXT, weights TEXT, first_seen REAL, PRIMARY KEY (key, day));
+CREATE TABLE IF NOT EXISTS overrides (id INTEGER PRIMARY KEY, t REAL, key TEXT, coin TEXT, action INTEGER, reason TEXT);
 CREATE TABLE IF NOT EXISTS news (link TEXT PRIMARY KEY, source TEXT, title TEXT, summary TEXT, published REAL,
   fetched REAL, status TEXT, candidates TEXT);
 CREATE INDEX IF NOT EXISTS news_fetched ON news(fetched);
@@ -130,6 +131,19 @@ class Store:
 
         rows = self._rows("SELECT t, rate FROM funding WHERE source=? ORDER BY t", (source,))
         return pd.Series({pd.Timestamp(r["t"], unit="s"): r["rate"] for r in rows}, dtype=float)
+
+    # ── #33 사람 판단 ──
+    def add_override(self, key: str, coin: str, action: int, reason: str, t: float | None = None) -> None:
+        """action: 1 = 고정(규칙과 상관없이 듦), -1 = 금지, 0 = 규칙대로. 지우지 않고 쌓는다(언제 무엇을 눌렀는지 남김)."""
+        if action not in (1, -1, 0):
+            raise ValueError("action 은 1, -1, 0 중 하나")
+        with self.lock:
+            self.db.execute("INSERT INTO overrides (t, key, coin, action, reason) VALUES (?,?,?,?,?)",
+                            (time.time() if t is None else t, key, coin, action, reason[:300]))
+            self.db.commit()
+
+    def overrides(self, key: str) -> list[dict]:
+        return [dict(r) for r in self._rows("SELECT t, coin, action, reason FROM overrides WHERE key=? ORDER BY t", (key,))]
 
     def freeze_decisions(self, key: str, decisions: dict[str, dict], t: float | None = None) -> dict:
         """결정을 처음 본 순간의 값으로 저장하고, 지금 다시 계산한 값과 다른 날을 돌려준다.
