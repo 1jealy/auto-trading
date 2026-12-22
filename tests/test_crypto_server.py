@@ -19,11 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture()
-def remote_server(monkeypatch):
+def remote_server(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("cl_server", ROOT / "crypto_live" / "server.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)  # 인자 없이 불러오면 LAN=False 라 PIN 파일을 만들지 않음
     monkeypatch.setattr(mod, "LAN", True)
+    monkeypatch.setattr(mod, "SESSION_FILE", tmp_path / ".sessions.json")
     monkeypatch.setattr(mod, "PIN", "246810")
     monkeypatch.setattr(mod.Handler, "_is_local", lambda self: False)
     monkeypatch.setattr(mod.time, "sleep", lambda s: None)
@@ -109,12 +110,13 @@ def test_open_redirect_blocked(remote_server):
 
 
 @pytest.fixture()
-def public_server(monkeypatch):
+def public_server(monkeypatch, tmp_path):
     """--public: 터널 뒤라 모든 접속이 127.0.0.1 로 보이는 상황."""
     spec = importlib.util.spec_from_file_location("cl_server_pub", ROOT / "crypto_live" / "server.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     monkeypatch.setattr(mod, "LAN", True)
+    monkeypatch.setattr(mod, "SESSION_FILE", tmp_path / ".sessions.json")
     monkeypatch.setattr(mod, "PUBLIC", True)
     monkeypatch.setattr(mod, "PIN", "135792468024")
     monkeypatch.setattr(mod.time, "sleep", lambda s: None)
@@ -144,3 +146,32 @@ def test_public_code_is_long(tmp_path, monkeypatch):
     (tmp_path / ".pin").write_text("123456")  # 예전 6자리는 공개 모드에서 다시 만든다
     pin = mod.load_pin(12)
     assert len(pin) == 12 and pin.isdigit() and (tmp_path / ".pin").read_text() == pin
+
+
+def test_login_survives_restart_but_not_new_code(public_server, monkeypatch):
+    mod, base = public_server
+    _, headers = login(base, "135792468024")
+    cookie = headers["Set-Cookie"].split(";")[0]
+    saved = mod.SESSION_FILE.read_text()
+    assert cookie.split("=", 1)[1] not in saved and "135792468024" not in saved  # 파일을 봐도 로그인할 수 없다
+    if mod.os.name == "posix":
+        assert mod.SESSION_FILE.stat().st_mode & 0o077 == 0
+
+    mod.SESSIONS.clear()  # 다시 켜진 상황
+    assert get(f"{base}/api/server", cookie)[0] == 401
+    mod.load_sessions()
+    assert get(f"{base}/api/server", cookie)[0] == 200
+
+    monkeypatch.setattr(mod, "PIN", "999999999999")  # 접속 코드를 바꾸면 예전 로그인은 풀린다
+    assert get(f"{base}/api/server", cookie)[0] == 401
+
+
+def test_expired_or_broken_session_file_is_ignored(public_server):
+    mod, base = public_server
+    mod.SESSION_FILE.write_text(mod.json.dumps({mod.session_key("old"): mod.time.time() - 1}))
+    mod.load_sessions()
+    assert get(f"{base}/api/server", "cl_session=old")[0] == 401
+    for broken in ("{깨짐", "[]", '{"a": null}'):
+        mod.SESSION_FILE.write_text(broken, encoding="utf-8")
+        mod.load_sessions()
+    assert mod.SESSIONS == {}

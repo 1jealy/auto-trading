@@ -62,11 +62,17 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
 | 기록 백업 (내 컴퓨터에서) | `scp -i 키파일 -r ubuntu@서버IP:auto-trading/data/paper ./paper-backup` |
 
 - **자동 업데이트:** `main`에 새 코드가 올라오면 10분 안에 서버가 받아 다시 켭니다(`deploy/auto_update.sh`). 주소·기록은 그대로이고,
-  제대로 켜지지 않으면 이전 코드로 되돌립니다. `main`의 코드가 그대로 실행되므로 GitHub 2단계 인증을 켜 두세요.
+  로그인도 유지됩니다. 제대로 켜지지 않으면 이전 코드로 되돌립니다. `main`의 코드가 그대로 실행되므로 GitHub 2단계 인증을 켜 두세요.
   서비스 설정 자체(`install.sh` 안의 내용)가 바뀐 경우에만 `install.sh`를 직접 다시 실행해야 합니다.
 - **주소는 터널이 다시 시작될 때(서버 재부팅 등) 바뀝니다.** 그때 `status.sh`로 새 주소를 확인하세요.
-  주소를 고정하려면 Cloudflare 계정과 도메인이 필요합니다(나중에 필요하면 설정).
-- 접속 코드를 바꾸려면 `rm ~/auto-trading/crypto_live/.pin && sudo systemctl restart coin-monitor` 뒤 `status.sh`.
+  **주소를 고정하려면(무료)** Tailscale Funnel 을 한 번 켜 둡니다. 재부팅·재설치 뒤에도 주소가 그대로입니다.
+  ```bash
+  curl -fsSL https://tailscale.com/install.sh | sh
+  sudo tailscale up                    # 나오는 링크에서 로그인
+  sudo tailscale funnel --bg 8765      # https://서버이름.….ts.net 주소가 나온다
+  ```
+  Tailscale 사이트의 기기 목록에서 이 서버의 **Disable key expiry** 도 눌러 둡니다(안 하면 몇 달 뒤 로그인이 풀림).
+- 접속 코드를 바꾸면 모든 기기의 로그인이 풀립니다. 바꾸려면 `rm ~/auto-trading/crypto_live/.pin && sudo systemctl restart coin-monitor` 뒤 `status.sh`.
 - 기록(`data/paper/`)은 그 서버에만 있습니다. 가끔 백업하세요.
 
 ## #16 뉴스 실험 준비 (Claude Code 로그인, 한 번만)

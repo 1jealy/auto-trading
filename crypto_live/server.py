@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -42,6 +43,7 @@ ROOT = HERE.parent
 STATIC = HERE / "static"
 ACCOUNT_FILES = [HERE / "account.json", STATIC / "mock_account.json"]
 PIN_FILE = HERE / ".pin"
+SESSION_FILE = HERE / ".sessions.json"  # 로그인 유지용(토큰 자체가 아니라 되돌릴 수 없는 값만)
 
 # 실행할 때 main() 에서 정해진다 (불러오기만 할 때는 이 컴퓨터 전용 기본값)
 LAN = False
@@ -87,9 +89,41 @@ def paper_store():
 
 
 PIN = ""
-SESSIONS: dict[str, float] = {}  # 토큰 → 만료 시각
+SESSIONS: dict[str, float] = {}  # session_key(토큰) → 만료 시각
 FAILS = {"count": 0, "until": 0.0}
 LOCK = threading.Lock()
+
+
+def session_key(token: str) -> str:
+    """저장용 값. 접속 코드를 섞으므로 코드를 바꾸면 예전 로그인은 모두 풀린다."""
+    return hmac.new(PIN.encode("utf-8"), token.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def load_sessions() -> None:
+    """서버를 다시 켜도 로그인이 유지되게 읽어 온다. 파일이 없거나 깨졌으면 다시 로그인하면 된다."""
+    try:
+        saved = {str(k): float(v) for k, v in json.loads(SESSION_FILE.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return
+    now = time.time()
+    with LOCK:
+        SESSIONS.update({k: v for k, v in saved.items() if v > now})
+
+
+def add_session(token: str) -> None:
+    now = time.time()
+    with LOCK:
+        for k in [k for k, exp in SESSIONS.items() if exp <= now]:
+            del SESSIONS[k]
+        SESSIONS[session_key(token)] = now + SESSION_DAYS * 86400
+        try:
+            tmp = SESSION_FILE.with_suffix(".tmp")
+            tmp.unlink(missing_ok=True)
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+                json.dump(SESSIONS, f)
+            os.replace(tmp, SESSION_FILE)
+        except OSError as e:  # 저장이 안 돼도 이번 로그인은 된다
+            print(f"로그인 유지 파일을 저장하지 못했습니다: {e}", flush=True)
 
 
 def lan_addresses() -> list[str]:
@@ -135,7 +169,7 @@ class Handler(SimpleHTTPRequestHandler):
         if not token:
             return False
         with LOCK:
-            exp = SESSIONS.get(token.value, 0)
+            exp = SESSIONS.get(session_key(token.value), 0)
         return exp > time.time()
 
     def _guard(self, path: str) -> bool:
@@ -168,8 +202,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._redirect(f"/login.html?err=locked&next={urllib.parse.quote(nxt)}")
         if LAN and hmac.compare_digest(pin, PIN):
             token = secrets.token_urlsafe(32)
+            add_session(token)
             with LOCK:
-                SESSIONS[token] = time.time() + SESSION_DAYS * 86400
                 FAILS["count"] = 0
             self.send_response(HTTPStatus.SEE_OTHER)
             self.send_header("Set-Cookie", f"{SESSION_COOKIE}={token}; Max-Age={SESSION_DAYS * 86400}; "
@@ -337,6 +371,7 @@ def main():
     LAN = "--lan" in sys.argv or PUBLIC
     PORT = int(args[0]) if args else 8765
     PIN = load_pin(12 if PUBLIC else 6) if LAN else ""
+    load_sessions()
     host = host_arg or ("0.0.0.0" if LAN and not PUBLIC else "127.0.0.1")  # 공개 서버는 기본적으로 터널만 들어올 수 있게
     server = ThreadingHTTPServer((host, PORT), Handler)
     if "--engine" in sys.argv:
