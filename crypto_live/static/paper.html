@@ -76,6 +76,10 @@
         </section>
         <aside class="home-side">
           <a class="card judge-call" href="#judge" id="judge-call"></a>
+          <section class="card" aria-labelledby="recent-h">
+            <h3 class="card-title" id="recent-h">방금 사고판 기록</h3>
+            <ul class="recent" id="recent"></ul>
+          </section>
           <section class="card" aria-labelledby="next-h">
             <h3 class="card-title" id="next-h">다음 판단</h3>
             <ul class="next-list" id="next-list"></ul>
@@ -148,7 +152,19 @@
     <!-- 단타 -->
     <section class="view" data-view="scalp" hidden>
       <section class="card" aria-labelledby="live-heading">
-        <h2 class="card-title" id="live-heading">지금 해외와 국내 <small>최근 3초 · <span data-source>해외 선물</span></small></h2>
+        <div class="card-head">
+          <h2 class="card-title" id="live-heading">실시간 <small>해외가 먼저 움직이고 업비트가 따라오는 틈에 사고팝니다</small></h2>
+          <div class="seg" id="tape-range" role="radiogroup" aria-label="보여 줄 시간">
+            <button type="button" role="radio" data-n="60">1분</button><button type="button" role="radio" data-n="180">3분</button><button type="button" role="radio" data-n="600">10분</button>
+          </div>
+        </div>
+        <p class="trade-now" id="trade-now" role="status"></p>
+        <div class="live-chart" id="tape" role="img" aria-label="고른 코인의 해외 가격과 업비트 가격, 사고판 자리. 아래 표와 최근 거래 목록에 같은 내용이 있습니다."></div>
+        <ul class="keys" id="tape-keys">
+          <li><span class="key key-line k-global"></span><span data-source>해외 선물</span> (원으로 맞춤)</li><li><span class="key key-line k-upbit"></span>업비트</li>
+          <li><span class="tri tri-buy">▲</span>산 자리</li><li><span class="tri tri-sell">▼</span>판 자리</li><li><span class="key k-jump"></span>해외가 튄 순간</li>
+        </ul>
+        <h3 class="mini-title">코인 4개 지금 <small>최근 3초 변화 · 코인을 누르면 위 그래프가 바뀌어요</small></h3>
         <div class="table-scroll">
           <table class="cost live-table">
             <thead><tr><th scope="col">코인</th><th scope="col">해외</th><th scope="col">업비트</th><th scope="col">뒤처짐</th><th scope="col">호가 차이</th><th scope="col">상태</th></tr></thead>

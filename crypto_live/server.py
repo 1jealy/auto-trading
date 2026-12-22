@@ -325,6 +325,13 @@ class Handler(SimpleHTTPRequestHandler):
                 from autotrade.paper.store import COINS_PATH, read_json
 
                 return self._json(HTTPStatus.OK, read_json(COINS_PATH) or {"updated": None, "coins": {}})
+            if what == "tape":  # 실시간 그래프: 새로 생긴 점만 (엔진이 메모리에 들고 있는 것)
+                from autotrade.paper.feeds import COINS
+                from autotrade.paper.view import live_tape
+
+                coin = q.get("coin") if q.get("coin") in COINS else COINS[0]
+                since = float(q["since"]) if re.fullmatch(r"\d{1,12}(\.\d{1,3})?", q.get("since", "")) else 0.0
+                return self._json(HTTPStatus.OK, live_tape(store, coin, since))
             if what == "trades":
                 key = q.get("key") if q.get("key") in ("s17", "s18", "s21") else None
                 before = int(q["before"]) if q.get("before", "").isdigit() else None

@@ -25,6 +25,7 @@ from autotrade.paper.book import round_trip_cost
 from autotrade.paper.feeds import COINS, SOURCE_NAMES, Feeds, load_universe
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL, Scalper
 from autotrade.paper.store import COINS_PATH, LIVE_PATH, OFFICIAL_SOURCE, SLOW_PATH, Store, write_json
+from autotrade.paper.tape import TAPE
 from autotrade.upbit import days_between
 
 KST = timezone(timedelta(hours=9))
@@ -385,11 +386,15 @@ class Engine:
                     continue
                 if g is not None and coin in g:
                     self.scalper.on_tick(t_req, coin, g[coin], bk, alt.get(coin))
+                    if bk.ok and coin in COINS:
+                        TAPE.add(coin, t_req, g[coin], bk.ask, bk.bid)  # 실시간 그래프용
                 else:
                     self.scalper.on_book(t_req, coin, bk, alt.get(coin))
             if is_poll:
                 next_poll = max(next_poll + self.poll, time.time())
             for ev in self.scalper.drain():
+                if ev["type"] == "trade":  # 나중에 그 순간을 그래프로 다시 볼 수 있게 앞뒤 시세를 같이 남긴다(판정에는 안 씀)
+                    ev["detail"]["tape"] = TAPE.clip(ev["coin"], ev["signal_t"] - 20, ev["exit_t"])
                 self.store.add_event(ev)
 
             now = time.time()

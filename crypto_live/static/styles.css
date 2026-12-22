@@ -687,7 +687,9 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 .cost td.over { color: var(--bad); font-weight: 700; }
 .cost [data-dir="flat"] { color: var(--ink-2); }
 
-.live-table th[scope="row"] { display: flex; align-items: center; gap: 8px; }
+.coin-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px 0 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.live-table tbody tr { cursor: pointer; }
+.live-table tr.on th, .live-table tr.on td { background: var(--surface-2); }
 .live-table td, .live-table th { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
 .live-table .lag.warm { font-weight: 700; color: var(--warn); }
 .live-table .lag.hot { font-weight: 700; color: var(--bad); }
@@ -887,6 +889,31 @@ a.b-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .wrap .crit .check { padding: 10px 0; background: none; border-radius: 0; border-bottom: 1px solid var(--hair); }
 
 /* 단타 */
+.live-chart { height: 300px; margin-top: 8px; }
+.live-chart.small { height: 220px; }
+.live-chart svg { display: block; }
+.live-chart text { fill: var(--ink-3); font: 11px var(--font); font-variant-numeric: tabular-nums; }
+.live-chart .grid { stroke: var(--hair); }
+.l-upbit, .l-global { fill: none; stroke-linejoin: round; stroke-width: 2; }
+.l-upbit { stroke: var(--ink); } .l-global { stroke: var(--s-c); }
+.d-upbit { fill: var(--ink); stroke: var(--surface); stroke-width: 2; } .d-global { fill: var(--s-c); stroke: var(--surface); stroke-width: 2; }
+.book-band { fill: color-mix(in srgb, var(--ink) 9%, transparent); }
+.jump { stroke: var(--warn); stroke-dasharray: 2 4; }
+.hold { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.live-chart .t-net { font-size: 12px; font-weight: 700; }
+.live-chart .t-net[data-dir="up"] { fill: var(--up); } .live-chart .t-net[data-dir="down"] { fill: var(--down); }
+.k-global { background: var(--s-c); } .k-upbit { background: var(--ink); } .k-jump { width: 2px; height: 14px; background: var(--warn); }
+.tri { font-size: 12px; line-height: 1; } .tri-buy { color: var(--up); } .tri-sell { color: var(--down); }
+.trade-now { min-height: 24px; margin-top: 6px; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.trade-now b { color: var(--ink); }
+.trade-now .link-btn { min-height: 0; padding: 0; margin-left: 6px; }
+.recent { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.recent li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--hair); }
+.recent li:first-child { border-top: 0; }
+.recent a { color: var(--ink); text-decoration: none; }
+.recent a:hover b { text-decoration: underline; }
+.recent small { display: block; font-size: 12px; color: var(--ink-3); }
+.recent li > b, .recent li > span { white-space: nowrap; }
 .scalp-tabs { overflow-x: auto; }
 .wrap .seg { flex: none; }
 .wrap .seg button { white-space: nowrap; }

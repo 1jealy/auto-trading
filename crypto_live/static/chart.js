@@ -114,6 +114,69 @@ const CHART = {
     this.drawCandles(el, o);
   },
 
+  /** 실시간 그래프: 해외(원으로 맞춤)와 업비트 살 때·팔 때 가격, 산 자리(▲)·판 자리(▼).
+   * points: [초, 해외, 업비트 파는 값, 사는 값]. from~to: 보여 줄 시간. ratio: 해외 → 원 배수.
+   * trades: [{key, entry_t, entry_price, exit_t, exit_price, net_pct}], open: [{key, fill_t, price}], jumps: [초] */
+  live(el, o) {
+    el._live = o;
+    if (!this.observers.has(el)) {
+      const ro = new ResizeObserver(() => el._live && this.drawLive(el, el._live));
+      ro.observe(el);
+      this.observers.set(el, ro);
+    }
+    this.drawLive(el, o);
+  },
+
+  drawLive(el, o) {
+    const pts = o.points.filter((p) => p[0] >= o.from - 2 && p[0] <= o.to);
+    if (pts.length < 2 || !o.ratio) { el.innerHTML = `<p class="empty chart-empty">${o.empty || "시세를 모으는 중이에요. 몇 초만 기다려 주세요"}</p>`; return; }
+    const W = Math.max(280, el.clientWidth || 600), H = Math.max(220, el.clientHeight || 300), T = 26, B = 24, L = 4;
+    const trades = o.trades.filter((t) => t.exit_t >= o.from && t.entry_t <= o.to), vals = [];
+    for (const p of pts) vals.push(p[1] * o.ratio, p[2], p[3]);
+    for (const t of trades) { if (t.entry_t >= o.from) vals.push(t.entry_price); vals.push(t.exit_price); }
+    for (const t of o.open) vals.push(t.price);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const mid = (lo + hi) / 2, least = mid * 0.0012; // 잔잔할 때 작은 떨림이 크게 보이지 않게 세로 폭은 적어도 0.12%
+    const h = Math.max(hi - lo, least) * 0.58; lo = mid - h; hi = mid + h;
+    const step = this.niceStep((hi - lo) / 4), labels = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) labels.push(v);
+    const dec = Math.max(0, -Math.floor(Math.log10(step))), fmt = (v) => v.toLocaleString("ko-KR", { maximumFractionDigits: dec });
+    const R = 14 + Math.max(...labels.map((v) => fmt(v).length)) * 7;
+    const X = (t) => L + (W - L - R) * (t - o.from) / (o.to - o.from), Y = (v) => T + (H - T - B) * (hi - v) / (hi - lo);
+    let g = `<clipPath id="${el.id}-c"><rect x="${L}" y="0" width="${W - L - R}" height="${H - B}"/></clipPath>`;
+    for (const v of labels) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${W - R + 8}" y="${Y(v) + 4}">${fmt(v)}</text>`;
+    const len = o.to - o.from, gap = [5, 10, 15, 30, 60, 120, 300].find((s) => (W - L - R) / (len / s) >= 72) || 600;
+    for (let t = Math.ceil(o.from / gap) * gap; t < o.to; t += gap) if (X(t) > 26 && X(t) < W - R - 22) g += `<text x="${X(t)}" y="${H - 7}" text-anchor="middle">${gap < 60 ? o.tFmt(t) : o.tFmt(t).slice(0, 5)}</text>`;
+    g += `<g clip-path="url(#${el.id}-c)">`;
+    for (const t of o.jumps || []) if (t >= o.from) g += `<line class="jump" x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H - B}"/>`;
+    // 시세가 5초 넘게 끊긴 곳은 잇지 않는다
+    const runs = [[]];
+    pts.forEach((p, i) => { if (i && p[0] - pts[i - 1][0] > 5) runs.push([]); runs[runs.length - 1].push(p); });
+    const at = (p, v) => `${X(p[0]).toFixed(1)},${Y(v).toFixed(1)}`;
+    for (const r of runs) {
+      g += `<polygon class="book-band" points="${r.map((p) => at(p, p[2])).concat(r.map((p) => at(p, p[3])).reverse()).join(" ")}"/>`;
+      g += `<polyline class="l-upbit" points="${r.map((p) => at(p, (p[2] + p[3]) / 2)).join(" ")}"/>`;
+      g += `<polyline class="l-global" points="${r.map((p) => at(p, p[1] * o.ratio)).join(" ")}"/>`;
+    }
+    const z = pts[pts.length - 1];
+    g += `<circle class="d-global" cx="${X(z[0])}" cy="${Y(z[1] * o.ratio)}" r="4"/><circle class="d-upbit" cx="${X(z[0])}" cy="${Y((z[2] + z[3]) / 2)}" r="4"/>`;
+    const tri = (x, y, s, c) => `<path class="fill-${c}" d="M${x} ${y}l7 ${11 * s}h-14z"/>`;
+    for (const t of trades) {
+      const x1 = X(t.entry_t), y1 = Y(t.entry_price), x2 = X(t.exit_t), y2 = Y(t.exit_price);
+      g += `<line class="hold" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>${tri(x1, y1 + 3, 1, "buy")}${tri(x2, y2 - 3, -1, "sell")}`;
+    }
+    for (const t of o.open) g += `<line class="hold" x1="${X(t.fill_t)}" x2="${W - R}" y1="${Y(t.price)}" y2="${Y(t.price)}"/>${tri(X(t.fill_t), Y(t.price) + 3, 1, "buy")}`;
+    g += "</g>";
+    let end = -1e9;
+    for (const t of trades) { // 결과 글자는 맨 위 줄에, 겹치면 건너뜀
+      const s = `#${t.key.slice(1)} ${t.net_pct > 0 ? "+" : ""}${(t.net_pct * 100).toFixed(2)}%`, x = Math.min(Math.max(X(t.exit_t), L + 36), W - R - 36);
+      if (x - 36 < end) continue;
+      end = x + 36;
+      g += `<text class="t-net" data-dir="${t.net_pct > 0 ? "up" : "down"}" x="${x}" y="14" text-anchor="middle">${s}</text>`;
+    }
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${g}</svg>`;
+  },
+
   drawCandles(el, o) {
     const bars = o.bars, n = bars.length;
     if (!n) { el.innerHTML = `<p class="empty chart-empty">가격 자료가 없어요</p>`; return; }

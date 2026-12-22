@@ -103,6 +103,15 @@ def test_engine_records_trades_radar_costs_and_summary(paper_dir, monkeypatch):
     summary = view_mod.build_summary(store)
     assert summary["scalp"]["s18"]["n"] == s18["n"] and summary["engine"]["official"]
     assert summary["engine"]["source_name"] == "OKX 선물"
+    assert summary["recent"][0]["id"] in {t["id"] for k in ("s17", "s18") for t in store.trades(k)}
+
+    # 실시간 그래프: 처음엔 전부, 다음부터는 새 점만. 거래에는 그 순간의 시세가 같이 남는다
+    coin = one["coin"]
+    full = view_mod.live_tape(store, coin, 0)
+    assert len(full["points"]) > 30 and full["ratio"] > 0 and any(t["id"] == one["id"] for t in full["trades"]) and full["jumps"]
+    cut = full["points"][-5][0]
+    assert view_mod.live_tape(store, coin, cut)["points"] == full["points"][-4:]
+    assert one["detail"]["tape"] and all(p[0] <= one["exit_t"] + 0.01 for p in one["detail"]["tape"])
 
     # 다시 켜면 남은 돈을 기록에서 되살린다
     assert store.realized("s18") == pytest.approx(s18["net_krw"])

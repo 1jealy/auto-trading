@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import threading
 import time
 
@@ -9,6 +10,7 @@ from autotrade.paper.feeds import SOURCE_NAMES
 from autotrade.paper.news import NEWS_PATH
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL
 from autotrade.paper.store import LIVE_PATH, OFFICIAL_SOURCE, SLOW_PATH, Store, read_json
+from autotrade.paper.tape import TAPE
 
 RULES = {
     "s17": {"move": FORMAL.move, "lag": FORMAL.lag, "amount": FORMAL.amount, "max_hold": FORMAL.max_hold,
@@ -97,6 +99,41 @@ def scoreboard(scalp: dict, slow: dict | None) -> list[dict]:
     return rows
 
 
+def recent_moves(store: Store, source: str, slow: dict | None, limit: int = 8) -> list[dict]:
+    """전략을 가리지 않고 가장 최근에 사고판 기록. 단타는 산 것과 판 것을 한 줄로 묶는다."""
+    rows = [{"t": t["exit_t"], "key": t["key"], "kind": "scalp", "id": t["id"], "coin": t["coin"], "held": t["exit_t"] - t["entry_t"],
+             "net": t["net_pct"], "amount": t["amount"]} for t in store.trades(None, source, limit)]
+    for key, it in ((slow or {}).get("items") or {}).items():
+        if it.get("kind") != "strategy":
+            continue
+        rows += [{"t": _open_time(tr["date"]), "key": key, "kind": tr["side"], "coin": tr["name"], "amount": tr["amount"]}
+                 for tr in (it.get("trades") or [])[-limit:]]
+    return sorted(rows, key=lambda r: -r["t"])[:limit]
+
+
+def _open_time(date: str) -> float:
+    """그날 시가 시각. 코인은 UTC 0시(한국 9시), 국내 ETF 도 한국 9시라 같다."""
+    return float(calendar.timegm(time.strptime(date, "%Y-%m-%d")))
+
+
+def live_tape(store: Store, coin: str, since: float, now: float | None = None) -> dict:
+    """실시간 그래프 한 코인: since 뒤에 생긴 점과, 최근 10분 안에 사고판 자리·지금 들고 있는 것·해외가 튄 순간."""
+    now = now or time.time()
+    t0 = now - TAPE.keep
+    live = read_json(LIVE_PATH) or {}
+    snap = live.get("scalp") or {}
+    source = live.get("source") or OFFICIAL_SOURCE
+    return {
+        "now": now, "coin": coin, "ratio": TAPE.ratio(coin), "points": TAPE.since(coin, max(since, t0)),
+        "trades": [{k: t[k] for k in ("id", "key", "entry_t", "exit_t", "entry_price", "exit_price", "net_pct")}
+                   for t in store.trades(None, source, 60) if t["coin"] == coin and t["exit_t"] > t0],
+        "open": [{k: p[k] for k in ("key", "fill_t", "price", "exit_due")} for p in snap.get("positions") or [] if p["coin"] == coin],
+        "jumps": store.jumps(coin, t0),
+        "move": (snap.get("coins") or {}).get(coin, {}).get("move"),
+        "need": {"s17": FORMAL.move, "s18": ALWAYS.move},
+    }
+
+
 def build_summary(store: Store, now: float | None = None) -> dict:
     now = now or time.time()
     live = read_json(LIVE_PATH)
@@ -112,6 +149,7 @@ def build_summary(store: Store, now: float | None = None) -> dict:
     return {
         "now": now,
         "board": scoreboard(scalp, slow),
+        "recent": recent_moves(store, source, slow),
         "engine": {"alive": alive, "last": (live or {}).get("t"), "started": (live or {}).get("started"),
                    "source": source, "source_name": SOURCE_NAMES.get(source, source),
                    "official": source == OFFICIAL_SOURCE, "loop_ms": (live or {}).get("loop_ms"),

@@ -57,6 +57,8 @@
   임시 화면용 허깅페이스 Spaces: `deploy/hf/Dockerfile`(`--host=0.0.0.0`, 코드는 Secret `CRYPTO_LIVE_PIN`). 재시작하면 기록이 지워지므로 정식 기록용은 아님.
 - 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것. 화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#news` 로 나뉘고
   보이는 것만 그린다. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
+- 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다
+  `/api/paper/tape?coin=&since=`로 **새 점만** 받는다. 거래에는 앞뒤 시세를 `detail.tape`로 같이 저장한다(다시 보기용, 판정에 안 씀).
 - **서버가 작다(메모리 1GB, 약한 CPU).** 화면 요약은 2초마다 불리므로 `build_summary`에 무거운 계산을 그대로 넣지 말고 `view.cached`를 쓸 것.
   차익 관찰은 `server.py`가 별도 프로그램(`obs_arbitrage.py serve`, 낮은 우선순위)으로 띄운다 — 같은 프로그램에 넣으면 단타 0.2초 체결이 늦어진다.
 - **실전 주문 기능과 주문용 API 키는 붙이지 않는다**(전부 모의). `.claude/settings.json`이 `.env`·토큰·PIN 파일 읽기를 막는다.

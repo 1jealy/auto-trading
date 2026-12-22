@@ -336,6 +336,11 @@ class Store:
         d["detail"] = json.loads(d["detail"] or "{}")
         return d
 
+    def jumps(self, coin: str, since: float) -> list[float]:
+        """since 뒤에 해외가 3초에 +0.15% 넘게 튄 순간들 (실시간 그래프 표시용)."""
+        rows = self._rows("SELECT coin, t0 FROM radar ORDER BY id DESC LIMIT 60")
+        return [r["t0"] for r in rows if r["coin"] == coin and r["t0"] > since][::-1]
+
     def skips(self, source: str, limit: int = 30) -> list[dict]:
         return [dict(r) for r in self._rows("SELECT key, coin, t, why, move, lag FROM skips WHERE source=?"
                                             " ORDER BY id DESC LIMIT ?", (source, limit))]

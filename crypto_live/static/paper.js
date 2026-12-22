@@ -32,7 +32,8 @@ function span(sec) {
 const icon = (name) => `<svg width="20" height="20" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
 const S = { data: null, seen: {}, trades: {}, tradeN: {}, failed: 0, view: "home", pick: store.get("pick", "s12"), scalp: store.get("scalp", "s18"),
-  coin: store.get("coin", "KRW-BTC"), range: Number(store.get("range", "90")), coins: null, coinsAt: null, draft: {}, saved: {} };
+  coin: store.get("coin", "KRW-BTC"), range: Number(store.get("range", "90")), coins: null, coinsAt: null, draft: {}, saved: {},
+  tape: { coin: store.get("tape", "BTC"), span: Number(store.get("tapeSpan", "180")), points: [], info: null } };
 const SLOW_INFO = {
   s13: { desc: "선물 펀딩비와 김치 프리미엄이 과열이 아니고, 가격이 20일 평균 위일 때만 비트코인을 듭니다. 매일 아침 9시에 확인.", color: "--s-b" },
   s14: { desc: "비트코인·이더리움·리플·솔라나 중 흔들림 대비 가장 잘 오른 둘을 50%씩. 다 내리는 중이면 현금. 매주 월요일 아침 9시.", color: "--s-c" },
@@ -45,7 +46,7 @@ const SLOW_INFO = {
   s30: { desc: "김치 프리미엄이 최근 90일 중 하위 10%로 떨어지면(국내에서만 던짐) 비트코인을 사고, 평소 수준(가운데 값)으로 돌아오거나 7일이 지나면 팝니다.", color: "--s-e" },
   s31: { desc: "큰 코인 10개에 10%씩. 비트코인이 60일 평균 위이고 그 코인이 60일 평균보다 2% 넘게 위면 사고, 2% 넘게 아래로 내려가면 팝니다.", color: "--s-f" },
   s32: { desc: "비트코인이 60일 평균 위(±2% 띠)일 때만 보유하되, 최근 20일 흔들림이 클수록 덜 담습니다(연 50% 흔들림 기준).", color: "--s-a", dash: "6 3" },
-  s33: { desc: "#31과 같은 규칙에 내 판단을 더합니다. 코인마다 '금지'·'고정'을 누르면 다음 결정부터 반영되고, 누른 시각과 이유가 남습니다.", color: "--s-c", dash: "6 3" },
+  s33: { desc: "#31과 같은 규칙에 내 판단을 더합니다. '내 판단' 화면에서 '사지 않기'·'들고 가기'를 고르면 다음 결정부터 반영되고, 누른 시각과 이유가 남습니다.", color: "--s-c", dash: "6 3" },
   c_btc2: { color: "--ink-3", dash: "1 3" },
   c_coin10: { color: "--ink-3", dash: "9 3" },
 };
@@ -139,6 +140,7 @@ function renderHome(d) {
   $("eng-facts").innerHTML = [["해외 가격", e.source_name], ["켜져 있던 시간", span(d.uptime.seconds)], ["시세 확인 한 번", e.loop_ms ? `${(e.loop_ms / 1000).toFixed(2)}초` : "—"],
     ["전략 계산", d.slow ? clock(d.slow.updated, true).slice(0, -3) : "아직"]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
   renderEquity(d);
+  renderRecent(d);
 }
 
 /* ── 지금 해외와 국내 ── */
@@ -153,8 +155,8 @@ function renderLive(d) {
     const held = live.positions.filter((p) => p.coin === coin)
       .map((p) => `<span class="chip chip-hold">#${p.key.slice(1)} 보유 · ${Math.max(0, Math.round(p.exit_due - now))}초 안에 팜</span>`).join(" ");
     const lagCls = c.lag >= 0.002 ? "hot" : c.lag >= 0.0005 ? "warm" : "";
-    return `<tr>
-      <th scope="row"><span class="coin-cell" data-coin="${coin}"></span>${coin}</th>
+    return `<tr${coin === S.tape.coin ? ' class="on"' : ""}>
+      <th scope="row"><button type="button" class="coin-pick" data-coin="${coin}" aria-pressed="${coin === S.tape.coin}"><span class="coin-cell" data-coin="${coin}"></span>${coin}</button></th>
       <td data-dir="${dirOf(c.move)}">${pct(c.move, 3)}</td>
       <td data-dir="${dirOf(c.u_move)}">${pct(c.u_move, 3)}</td>
       <td class="lag ${lagCls}">${c.lag == null ? "—" : `${(c.lag * 100).toFixed(3)}%p`}</td>
@@ -162,6 +164,52 @@ function renderLive(d) {
       <td>${held || '<span class="muted">기다리는 중</span>'}</td></tr>`;
   }).join("");
   body.querySelectorAll(".coin-cell").forEach((el) => el.replaceWith(COIN_LOGO.el(el.dataset.coin, 20)));
+}
+
+/* ── 실시간 그래프: 1초마다 새로 생긴 점만 받는다. 이 화면을 보고 있을 때만 돈다 ── */
+async function pollTape() {
+  const T = S.tape;
+  if (S.view === "scalp" && !document.hidden && S.data) {
+    try {
+      const coin = T.coin, last = T.points.length ? T.points[T.points.length - 1][0] : 0;
+      const r = await getJSON(`/api/paper/tape?coin=${coin}&since=${last}`);
+      if (coin === T.coin) {
+        T.points = T.points.concat(r.points).filter((p) => p[0] > r.now - 602);
+        T.info = r;
+        drawTape();
+      }
+    } catch { /* 다음 번에 다시 */ }
+  }
+  setTimeout(pollTape, 1000);
+}
+function drawTape() {
+  const T = S.tape, r = T.info;
+  if (!r) return;
+  CHART.live($("tape"), { points: T.points, ratio: r.ratio, from: r.now - T.span, to: r.now, trades: r.trades, open: r.open, jumps: r.jumps,
+    tFmt: (t) => clock(t),
+    empty: S.data.engine.alive ? "시세를 모으는 중이에요. 몇 초만 기다려 주세요" : "엔진이 켜지면 그려져요" });
+  const other = ((S.data.live && S.data.live.positions) || []).find((p) => p.coin !== T.coin);
+  $("trade-now").innerHTML = r.open.length ? `<b data-dir="up">${T.coin} 샀어요.</b> ${r.open.map((p) => `#${p.key.slice(1)} ${num(p.price, 4)}원`).join(", ")}, 곧 팝니다`
+    : other ? `<b data-dir="up">지금 ${esc(other.coin)}를 들고 있어요</b> <button type="button" class="link-btn" data-coin="${esc(other.coin)}">그 코인 보기</button>`
+      : `<b>${T.coin}</b> 해외 3초 변화 <b data-dir="${dirOf(r.move)}">${pct(r.move, 3)}</b> · #18은 ${pct(r.need.s18, 2)}, #17은 ${pct(r.need.s17, 2)} 넘게 오르고 업비트가 뒤처지면 삽니다`;
+}
+function pickTape(coin) {
+  if (!coin || coin === S.tape.coin) return;
+  Object.assign(S.tape, { coin, points: [], info: null });
+  store.set("tape", coin);
+  $("tape").innerHTML = `<p class="empty chart-empty">불러오는 중…</p>`;
+  if (S.data) renderLive(S.data);
+}
+
+/* ── 방금 사고판 기록 (모든 전략) ── */
+function renderRecent(d) {
+  const open = (d.live && d.live.positions) || [], rows = d.recent || [];
+  if (!changed("recent", [open.map((p) => [p.key, p.coin]), rows])) return;
+  const line = (key, coin, what, right, when) => `<li><a href="${key === "s17" || key === "s18" ? `#scalp/${key}` : key === "s33" ? "#judge" : `#slow/${key}`}"><b>${esc(coin)}</b> ${what}<small>#${key.slice(1)} · ${when}</small></a>${right}</li>`;
+  $("recent").innerHTML = open.map((p) => line(p.key, p.coin, "샀어요", '<span class="chip chip-hold">보유 중</span>', "지금")).concat(rows.map((r) =>
+    (r.kind === "scalp" ? line(r.key, r.coin, `사고 ${Math.round(r.held)}초 뒤 팜`, `<b data-dir="${dirOf(r.net)}">${pct(r.net, 2)}</b>`, clock(r.t, true).slice(0, -3))
+      : line(r.key, r.coin, r.kind === "buy" ? "샀어요" : "팔았어요", `<span>${won(r.amount)}</span>`, clock(r.t, true).slice(0, -3))))).slice(0, 7).join("")
+    || `<li class="empty">아직 사고판 기록이 없어요</li>`;
 }
 
 /* ── 지연 관측 ── */
@@ -287,6 +335,7 @@ async function openAudit(id) {
     $("audit-title").textContent = `${SCALP_NAMES[t.key]} · ${t.coin} · 기록 ${t.id}번`;
     $("audit-body").innerHTML = `
       <ol class="timeline">${steps.map(([w, h, b]) => `<li class="tl"><span class="when">${w}</span><span class="what"><b>${h}</b><br>${b}</span></li>`).join("")}</ol>
+      ${x.tape && x.tape.length > 3 ? '<div class="live-chart small" id="replay" role="img" aria-label="거래 앞뒤의 해외 가격과 업비트 가격"></div><p class="fine-note">보라색이 해외(원으로 맞춤), 굵은 선이 업비트예요.</p>' : ""}
       <div class="tiles">
         <div class="tile"><span class="tile-label">비용 빼기 전</span><b data-dir="${dirOf(t.gross_pct)}">${pct(t.gross_pct, 3)}</b><small>호가 체결만 반영</small></div>
         <div class="tile"><span class="tile-label">업비트 수수료</span><b>${won(-fee)}</b><small>0.05% × 2</small></div>
@@ -295,6 +344,10 @@ async function openAudit(id) {
       </div>
       <p class="fine-note">해외 가격(${esc(t.source)}): 신호 3초 전 ${num(x.g_ref, 6)} → 신호 때 ${num(x.g_signal, 6)}. 신호 3초 전 업비트 파는 값 ${num(x.u_ref, 4)}원.</p>
       <div class="two">${bookTable(x.signal_book, "신호 때 호가창")}${bookTable(x.entry_book, "살 때 호가창")}${bookTable(x.exit_book, "팔 때 호가창")}</div>`;
+    if ($("replay")) {
+      const p = x.tape, a = p[0];
+      CHART.live($("replay"), { points: p, ratio: (a[2] + a[3]) / 2 / a[1], from: a[0], to: t.exit_t + 2, trades: [t], open: [], tFmt: (s) => clock(s) });
+    }
   } catch (e) {
     $("audit-body").innerHTML = `<p class="empty">기록을 읽지 못했어요: ${esc(e.message)}</p>`;
   }
@@ -635,6 +688,11 @@ async function init() {
   const setRange = () => $("range").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.n === S.range)));
   setRange();
   $("range").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.range = +b.dataset.n; store.set("range", b.dataset.n); setRange(); renderJudge(S.data); } });
+  const setSpan = () => $("tape-range").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.n === S.tape.span)));
+  setSpan();
+  $("tape-range").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.tape.span = +b.dataset.n; store.set("tapeSpan", b.dataset.n); setSpan(); drawTape(); } });
+  $("live-rows").addEventListener("click", (e) => { const tr = e.target.closest("tr"), b = tr && tr.querySelector(".coin-pick"); if (b) pickTape(b.dataset.coin); });
+  $("trade-now").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pickTape(b.dataset.coin); });
   $("decide").addEventListener("submit", saveDecision);
   $("decide").addEventListener("change", (e) => { if (e.target.name === "act") { S.draft[S.coin].action = +e.target.value; renderJudge(S.data); $("decide").querySelector("input:checked").focus(); } });
   $("decide").addEventListener("input", (e) => { if (e.target.id === "why") S.draft[S.coin].reason = e.target.value; });
@@ -652,5 +710,6 @@ async function init() {
   }
   setInterval(tick, 1000);
   poll();
+  pollTape();
 }
 init();

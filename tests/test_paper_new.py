@@ -175,3 +175,14 @@ def test_next_decision_waits_for_start_day():
     assert t["s13"] == datetime(2026, 12, 23, tzinfo=timezone.utc).timestamp()
     t = next_times(datetime(2026, 12, 25, 10, tzinfo=timezone.utc))
     assert t["s33"] == t["s13"]
+
+
+def test_tape_keeps_only_recent_points():
+    from autotrade.paper.tape import Tape
+
+    tp = Tape(keep=10)
+    for i in range(30):
+        tp.add("BTC", float(i), 2.0, 101.0, 99.0)
+    assert [r[0] for r in tp.since("BTC", 0)] == [float(i) for i in range(19, 30)]
+    assert [r[0] for r in tp.since("BTC", 27)] == [28.0, 29.0] and tp.since("없음", 0) == []
+    assert [r[0] for r in tp.clip("BTC", 21, 23)] == [21.0, 22.0, 23.0] and tp.ratio("BTC") == 50.0

@@ -128,7 +128,7 @@ def public_server(monkeypatch, tmp_path):
 
 def test_public_mode_asks_code_even_from_localhost(public_server):
     _, base = public_server
-    for path in ("/api/paper/summary", "/api/paper/coins"):
+    for path in ("/api/paper/summary", "/api/paper/coins", "/api/paper/tape"):
         assert get(f"{base}{path}")[0] == 401
     status, headers = login(base, "135792468024")
     assert status == 303
