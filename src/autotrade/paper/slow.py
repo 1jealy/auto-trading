@@ -29,7 +29,8 @@ ETF4 = ["069500", "143850", "148070", "138230"]
 ETF_STOCKS = ["069500", "143850"]
 ETF_SAFE = "153130"
 COINS4 = ["KRW-BTC", "KRW-ETH", "KRW-XRP", "KRW-SOL"]
-BTC = "KRW-BTC"
+BTC, USDT = "KRW-BTC", "KRW-USDT"
+TETHER, FX = "_tether", "_fx"  # #34: 테더 김프와 그날 쓸 수 있는 환율
 FUNDING, KIMCHI = "_funding", "_kimchi"  # #13 보조 자료를 가격 표의 열로 넘긴다(전략이 따로 자료를 읽지 않도록)
 
 START_COIN = pd.Timestamp("2026-11-15")  # 이 날짜(UTC) 캔들 마감 결정부터
@@ -307,6 +308,33 @@ class VolTargetTrend(Strategy):
         return pd.Series({self.asset: w} if w > 0 else {}, dtype=float)
 
 
+class TetherPark(Strategy):
+    """#34: 테더 김프가 직전 90일 하위 10% 이하이면서 가운데 값보다 0.6%p 넘게 싸면 테더를 사고, 가운데 값 이상이면 원화로."""
+
+    name = "tether_park"
+    Q, GAP = 0.10, 0.006
+
+    def __init__(self, start: pd.Timestamp = START_NEW, asset: str = USDT) -> None:
+        self.start, self.asset = pd.Timestamp(start), asset
+
+    def walk(self, history: Prices) -> tuple[bool, dict | None]:
+        k = history.close[TETHER]
+        low, mid = prev_quantile(k, self.Q), prev_quantile(k, 0.5)
+        holding, since, last = False, None, None
+        for d in k.loc[self.start:].index:
+            if pd.notna(k[d]) and pd.notna(mid[d]):
+                if holding and k[d] >= mid[d]:
+                    holding, since = False, None
+                elif not holding and k[d] <= low[d] and k[d] < mid[d] - self.GAP:
+                    holding, since = True, d
+            last = {"date": d, "holding": holding, "since": since, "premium": _num(k[d]), "low": _num(low[d]),
+                    "mid": _num(mid[d]), "gap_line": _num(mid[d] - self.GAP)}
+        return holding, last
+
+    def target_weights(self, history: Prices) -> pd.Series:
+        return pd.Series({self.asset: 1.0} if self.walk(history)[0] else {}, dtype=float)
+
+
 class HoldFromStart(Strategy):
     """대조군: start 에 똑같이 나눠 사서 그냥 보유(다시 맞추지 않음 = 시작 뒤 가격 변화만큼 비중이 변한 상태를 목표로)."""
 
@@ -440,6 +468,28 @@ def with_funding_kimchi(btc: Prices, funding: pd.Series, usdt_close: pd.Series, 
     return Prices(open_, close)
 
 
+def with_tether(usdt: Prices, usdkrw: pd.Series) -> Prices:
+    """#34: 업비트 테더 일봉에 테더 김프(종가 ÷ 이미 확정된 환율 − 1)와 환율 열을 붙인다."""
+    fx = previous_close(usdkrw, usdt.dates)
+    close, open_ = usdt.close[[USDT]].copy(), usdt.open[[USDT]].copy()
+    close[TETHER], close[FX] = close[USDT] / fx - 1, fx
+    open_[TETHER] = open_[FX] = float("nan")
+    return Prices(open_, close)
+
+
+def premium_only(trades: pd.DataFrame, prices: Prices, costs: CostModel) -> list[float]:
+    """#34 판정 ③: 사고판 것마다 환율을 뺀 몫 = (1+팔 때 김프) ÷ (1+살 때 김프) − 1 − 비용. 김프는 체결한 날 시가 기준."""
+    p = prices.open[USDT] / prices.close[FX]  # close[FX] 의 그날 값은 전날까지 확정된 환율이라 아침에 이미 안다
+    out, bought = [], None
+    for tr in trades.itertuples():
+        if tr.side == "buy":
+            bought = p[tr.date] if bought is None else bought
+        elif bought is not None:
+            out.append(float(p[tr.date] / bought - 1 - costs.buy_rate - costs.sell_rate))
+            bought = None
+    return out
+
+
 # ── 다시 계산 ──
 @dataclass(frozen=True)
 class SlowSpec:
@@ -469,6 +519,10 @@ SPECS = {
     "s32": SlowSpec("s32", "#32 비트코인 추세 + 흔들림 맞춤", "strategy", "D", COIN_COSTS, False, START_NEW, ("c_btc2",)),
     "s33": SlowSpec("s33", "#33 코인 10개 + 사람 판단", "strategy", "D", COIN_COSTS, False, START_NEW,
                     ("s31", "c_btc2", "c_coin10")),
+    "s34": SlowSpec("s34", "#34 테더 김프 주차장", "strategy", "D", COIN_COSTS, False, START_NEW, ("c_usdt",)),
+    "s36": SlowSpec("s36", "#36 내 판단 거꾸로", "strategy", "D", COIN_COSTS, False, START_NEW,
+                    ("s31", "s33", "c_btc2", "c_coin10")),
+    "c_usdt": SlowSpec("c_usdt", "테더 그냥 보유", "control", "D", COIN_COSTS, False, START_NEW),
     "c_btc2": SlowSpec("c_btc2", "비트코인 그냥 보유 (12-23부터)", "control", "D", COIN_COSTS, False, START_NEW),
     "c_coin10": SlowSpec("c_coin10", "코인 10개 그냥 보유", "control", "D", COIN_COSTS, False, START_NEW),
 }
@@ -478,7 +532,8 @@ def make_strategy(key: str) -> Strategy:
     return {"s12": InverseVolTrend, "s14": WeeklySharpeRotation, "s13": lambda: FundingKimchi(START_COIN),
             "c_btc": BuyAndHold, "c_etf4": BuyAndHold, "c_etf5": BuyAndHold, "c_kodex": BuyAndHold,
             "s29": FundingDip, "s30": KimchiDip, "s31": TrendBasket, "s32": VolTargetTrend,
-            "s33": lambda: TrendBasket(use_overrides=True), "c_btc2": BuyAndHold, "c_coin10": HoldFromStart}[key]()
+            "s33": lambda: TrendBasket(use_overrides=True), "s34": TetherPark, "s36": lambda: TrendBasket(use_overrides=True),
+            "c_usdt": BuyAndHold, "c_btc2": BuyAndHold, "c_coin10": HoldFromStart}[key]()
 
 
 def replay(key: str, prices: Prices, capital: float = CAPITAL) -> BacktestResult:

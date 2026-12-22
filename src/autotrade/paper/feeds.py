@@ -187,7 +187,7 @@ class Feeds:
             raise FeedError("OKX 펀딩비를 받지 못함")
         return parse_okx_funding(rows)
 
-    def usdt_daily(self, symbol: str = "BTCUSDT", days: int = 400) -> pd.Series:
+    def usdt_daily(self, symbol: str = "BTCUSDT", days: int = 900) -> pd.Series:
         """바이낸스 현물 일봉 종가. index = 그날(UTC) 날짜."""
         last = None
         for base in ("https://data-api.binance.vision", "https://api.binance.com"):

@@ -72,6 +72,9 @@ def _thin(points: list, n: int = 60) -> list:
     return [points[round(i * (len(points) - 1) / (n - 1))] for i in range(n)]
 
 
+HIDE_HOME = {"s36"}  # 내가 판단할 때 성적을 보면 판단이 흔들린다(#36 등록 규칙): 첫 화면·최근 기록에서 빼고 '전략별'에서만 보인다
+
+
 def scoreboard(scalp: dict, slow: dict | None) -> list[dict]:
     """'한눈에' 표. 전략마다 지금 값과, 등록해 둔 비교 기준 중 가장 잘된 것보다 얼마나 앞섰나(diff).
 
@@ -84,7 +87,8 @@ def scoreboard(scalp: dict, slow: dict | None) -> list[dict]:
                      "refills": s["refills"], "mean_net": s.get("mean_net"), "spark": [v for _, v in _thin(s.get("curve") or [])]})
     items = (slow or {}).get("items") or {}
     for key, it in items.items():
-        row = {"key": key, "name": it["name"], "group": "control" if it["kind"] == "control" else "slow"}
+        row = {"key": key, "name": it["name"], "group": "control" if it["kind"] == "control" else "slow",
+               "home": key not in HIDE_HOME}
         if it.get("error"):
             rows.append({**row, "error": it["error"], "started": False})
             continue
@@ -104,7 +108,7 @@ def recent_moves(store: Store, source: str, slow: dict | None, limit: int = 8) -
     rows = [{"t": t["exit_t"], "key": t["key"], "kind": "scalp", "id": t["id"], "coin": t["coin"], "held": t["exit_t"] - t["entry_t"],
              "net": t["net_pct"], "amount": t["amount"]} for t in store.trades(None, source, limit)]
     for key, it in ((slow or {}).get("items") or {}).items():
-        if it.get("kind") != "strategy":
+        if it.get("kind") != "strategy" or key in HIDE_HOME:
             continue
         rows += [{"t": _open_time(tr["date"]), "key": key, "kind": tr["side"], "coin": tr["name"], "amount": tr["amount"]}
                  for tr in (it.get("trades") or [])[-limit:]]

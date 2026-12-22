@@ -186,3 +186,117 @@ def test_tape_keeps_only_recent_points():
     assert [r[0] for r in tp.since("BTC", 0)] == [float(i) for i in range(19, 30)]
     assert [r[0] for r in tp.since("BTC", 27)] == [28.0, 29.0] and tp.since("없음", 0) == []
     assert [r[0] for r in tp.clip("BTC", 21, 23)] == [21.0, 22.0, 23.0] and tp.ratio("BTC") == 50.0
+
+
+# ── #34 테더 김프 주차장 · #36 내 판단 거꾸로 ──
+def _tether(premium, fx=None):
+    idx = pd.date_range("2026-08-01", periods=len(premium), freq="D")
+    rate = pd.Series(1400.0 if fx is None else fx, index=idx.union([idx[0] - pd.Timedelta(days=1)])).ffill()
+    known = slow.previous_close(rate, idx)
+    px = pd.DataFrame({slow.USDT: known * (1 + np.asarray(premium))}, index=idx)
+    return slow.with_tether(Prices(px.copy(), px.copy()), rate)
+
+
+def test_tether_buys_only_when_low_and_far_below_median_then_waits_for_median():
+    base = 0.01 + np.sin(np.arange(160)) * 0.001
+    k = base.copy()
+    k[120] = 0.007          # 하위 10% 지만 가운데 값보다 0.3%p 만 쌈 → 안 산다
+    k[130:150] = 0.002      # 0.8%p 쌈 → 산다. 날짜 제한 없음
+    p = _tether(k)
+    s = slow.TetherPark(p.dates[100])
+    assert s.walk(p.until(p.dates[120]))[0] is False
+    assert s.walk(p.until(p.dates[129]))[0] is False  # 미래 참조 없음
+    assert s.walk(p.until(p.dates[130]))[0] is True and s.walk(p.until(p.dates[149]))[0] is True
+    held = [s.walk(p.until(d))[0] for d in p.dates[150:157]]
+    assert held[-1] is False
+
+
+def test_tether_rate_uses_only_confirmed_fx_and_premium_only_ignores_fx():
+    n = 160
+    k = np.full(n, 0.01) + np.sin(np.arange(n)) * 0.001
+    k[130:140] = 0.0
+    days = pd.date_range("2026-08-01", periods=n, freq="D")
+    fx = pd.Series(np.linspace(1400, 1300, n), index=days)
+    q = slow.with_tether(Prices(pd.DataFrame({slow.USDT: 1400.0}, index=days), pd.DataFrame({slow.USDT: 1400.0}, index=days)), fx)
+    assert pd.isna(q.close[slow.FX].iloc[0]) and q.close[slow.FX].iloc[5] == fx.iloc[4]  # 그날 환율은 아직 모름
+    p = _tether(k, np.linspace(1400, 1300, n + 1))  # 환율은 계속 내려감
+    from autotrade.engine import run_backtest
+    res = run_backtest(p, slow.TetherPark(p.dates[100]), "D", slow.COIN_COSTS, 1e7, integer_shares=False, min_trade_frac=0.03)
+    out = slow.premium_only(res.trades, p, slow.COIN_COSTS)
+    assert len(out) == 1
+    b, s = res.trades.date.iloc[0], res.trades.date.iloc[1]
+    i, j = p.dates.get_loc(b), p.dates.get_loc(s)
+    assert i == 131 and out[0] == pytest.approx((1 + k[j]) / (1 + k[i]) - 1 - 0.003)
+    assert res.equity.iloc[-1] < 1e7 * (1 + out[0])  # 계좌는 환율이 내린 만큼 더 나쁨
+
+
+def _fake_market(monkeypatch, end="2026-12-27"):
+    """진짜 인터넷 대신 정해 둔 시세로 compute_slow 를 돌린다."""
+    from autotrade.paper import run
+
+    idx = pd.date_range("2026-07-01", end, freq="D")
+    rng = np.random.default_rng(7)
+
+    def frame(m):
+        c = pd.Series(1400 + rng.normal(0, 3, len(idx)) if m == slow.USDT else np.linspace(100, 160, len(idx)), index=idx)
+        return pd.DataFrame({"Open": c, "High": c, "Low": c, "Close": c, "Volume": 1.0, "Value": 1e9})
+
+    def crypto(markets=slow.COINS4, start=None, session=None, frames=None):
+        got = {m: frame(m) for m in markets}
+        if frames is not None:
+            frames.update(got)
+        t = pd.DataFrame({m: f["Close"] for m, f in got.items()})
+        return Prices(t.copy(), t)
+
+    monkeypatch.setattr(run, "crypto_prices", crypto)
+    monkeypatch.setattr(run, "etf_prices", lambda: (_ for _ in ()).throw(RuntimeError("안 씀")))
+
+    class F:
+        s = None
+        funding = staticmethod(lambda: pd.Series(0.0001, index=pd.date_range("2026-07-01", end, freq="8h")))
+        usdt_daily = staticmethod(lambda: pd.Series(np.linspace(0.07, 0.11, len(idx)), index=idx))
+        usdkrw_daily = staticmethod(lambda: pd.Series(1390.0, index=idx))
+    return run, F()
+
+
+def test_opposite_account_flips_only_pressed_coins(monkeypatch, tmp_path):
+    from autotrade.paper.store import Store
+
+    monkeypatch.setenv("PAPER_DATA_DIR", str(tmp_path))
+    run, feeds = _fake_market(monkeypatch)
+    monkeypatch.setattr(run, "COINS_PATH", tmp_path / "coins10.json")
+    st = Store(tmp_path / "t.db")
+    t = pd.Timestamp("2026-12-23 05:00").timestamp()
+    st.add_override("s33", "KRW-BTC", -1, "시험", t=t)
+    items = run.compute_slow(feeds, st)["items"]
+    held = lambda k: {h["ticker"] for h in items[k]["holdings"]}  # noqa: E731
+    assert not [k for k in ("s31", "s33", "s34", "s36", "c_usdt") if items[k].get("error")]
+    assert held("s31") == set(slow.COINS10)                      # 규칙은 모두 보유
+    assert held("s33") == set(slow.COINS10) - {"KRW-BTC"}        # 내가 막은 것
+    assert held("s36") == set(slow.COINS10)                      # 거꾸로 = 들고 가기
+    st.add_override("s33", "KRW-ETH", 1, "시험", t=t)
+    items = run.compute_slow(feeds, Store(tmp_path / "t.db"))["items"]
+    held2 = {h["ticker"] for h in items["s36"]["holdings"]}
+    assert held2 == set(slow.COINS10) - {"KRW-ETH"} and "overrides" not in items["s36"] and items["s33"]["overrides"]
+    assert items["s34"]["explain"]["mid"] is not None and items["c_usdt"]["holdings"][0]["ticker"] == slow.USDT
+
+
+def test_history_window_starts_before_first_decisions():
+    """몇 달 뒤에도 시작 전 90일 자료가 남아 있어야 지난 결정이 그대로다."""
+    from autotrade.paper import run
+
+    assert (slow.START_COIN - run.HISTORY_FROM).days >= 100 and (slow.START_ETF - run.ETF_FROM).days >= 200
+
+
+def test_opposite_account_is_hidden_from_home():
+    from autotrade.paper import view
+
+    it = lambda k: {"key": k, "name": k, "kind": "strategy", "controls": [], "ret": 0.1, "value": 1, "max_drawdown": 0,  # noqa: E731
+                    "trades": [{"date": "2026-12-24", "side": "buy", "name": "BTC", "amount": 1}], "started": True,
+                    "start": "2026-12-23", "holdings": [], "curve": [["2026-12-23", 1], ["2026-12-24", 1]]}
+    slow_d = {"items": {"s33": it("s33"), "s36": it("s36")}}
+    assert {r["key"]: r["home"] for r in view.scoreboard({}, slow_d)} == {"s33": True, "s36": False}
+
+    class S:
+        trades = staticmethod(lambda *a: [])
+    assert [r["key"] for r in view.recent_moves(S(), "okx_swap", slow_d)] == ["s33"]

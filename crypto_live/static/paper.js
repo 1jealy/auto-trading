@@ -47,6 +47,9 @@ const SLOW_INFO = {
   s31: { desc: "큰 코인 10개에 10%씩. 비트코인이 60일 평균 위이고 그 코인이 60일 평균보다 2% 넘게 위면 사고, 2% 넘게 아래로 내려가면 팝니다.", color: "--s-f" },
   s32: { desc: "비트코인이 60일 평균 위(±2% 띠)일 때만 보유하되, 최근 20일 흔들림이 클수록 덜 담습니다(연 50% 흔들림 기준).", color: "--s-a", dash: "6 3" },
   s33: { desc: "#31과 같은 규칙에 내 판단을 더합니다. '내 판단' 화면에서 '사지 않기'·'들고 가기'를 고르면 다음 결정부터 반영되고, 누른 시각과 이유가 남습니다.", color: "--s-c", dash: "6 3" },
+  s34: { desc: "1달러짜리 코인인 테더의 웃돈(환율과의 차이)이 평소보다 많이 낮아지면(최근 90일 중 하위 10%이고 가운데 값보다 0.6%p 넘게 낮음) 원화를 테더로 바꾸고, 평소 수준으로 돌아오면 다시 원화로 바꿉니다. 매일 아침 9시.", color: "--s-b", dash: "6 3" },
+  s36: { desc: "'내 판단'에서 누른 것과 반대로 하는 가짜 계좌입니다. 판단에 영향을 주지 않도록 이 성적은 여기에서만 보여요.", color: "--s-d", dash: "6 3" },
+  c_usdt: { color: "--ink-3", dash: "5 2 1 2" },
   c_btc2: { color: "--ink-3", dash: "1 3" },
   c_coin10: { color: "--ink-3", dash: "9 3" },
 };
@@ -112,7 +115,7 @@ function spark(vals, dir) {
     vals.map((v, i) => `${(i * W / (vals.length - 1)).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/></svg>`;
 }
 function renderHome(d) {
-  const all = d.board || [], mine = all.filter((r) => r.group !== "control"), on = mine.filter((r) => r.started || r.error), soon = mine.filter((r) => !r.started && !r.error);
+  const all = (d.board || []).filter((r) => r.home !== false), mine = all.filter((r) => r.group !== "control"), on = mine.filter((r) => r.started || r.error), soon = mine.filter((r) => !r.started && !r.error);
   if (changed("board", all)) {
     const judged = on.filter((r) => r.diff != null), ahead = judged.filter((r) => r.diff > 0), idle = ahead.filter((r) => !r.trades).length;
     $("lead-line").textContent = !judged.length ? "아직 비교할 만큼 기록이 쌓이지 않았어요" : !ahead.length ? "비교 기준을 앞선 전략이 아직 없어요"
@@ -403,6 +406,15 @@ function explain32(x) {
     <ul class="check-list crit"><li class="check ${x.holding ? "ok" : "no"}">${icon(x.holding ? "ok" : "no")}<div><p class="check-title">60일 평균 띠 위</p><p class="check-detail">종가 ${num(x.close)}원 · 60일 평균 ${num(x.ma)}원 (사려면 +2% 위, 팔려면 −2% 아래)</p></div></li>
     <li class="check ok">${icon("ok")}<div><p class="check-title">최근 20일 흔들림(연환산)</p><p class="check-detail">${pct(x.vol, 0, false)} → 담을 비중 ${pct(Math.min(1, 0.5 / (x.vol || 1)), 0, false)}</p></div></li></ul>`;
 }
+function explain34(x) {
+  if (!x) return `<p class="empty">자료가 모자라요</p>`;
+  const low = x.premium != null && x.low != null && x.premium <= x.low, gap = x.premium != null && x.gap_line != null && x.premium < x.gap_line;
+  const row = (ok, title, detail) => `<li class="check ${ok ? "ok" : "no"}">${icon(ok ? "ok" : "no")}<div><p class="check-title">${title}</p><p class="check-detail">${detail}</p></div></li>`;
+  return `<p class="fine-note">${x.date} 캔들 마감 기준 · ${x.holding ? `테더를 들고 있어요 (${x.since} 결정으로 삼. ${pct(x.mid, 2)} 이상으로 돌아오면 원화로)` : "원화로 쉬는 중"}</p>
+    <ul class="check-list crit">${row(low, "테더 웃돈이 90일 중 하위 10% 이하", `지금 ${pct(x.premium, 2)} · 하위 10% 선 ${pct(x.low, 2)}`)}
+    ${row(gap, "평소(가운데 값)보다 0.6%p 넘게 쌈", `가운데 값 ${pct(x.mid, 2)} · 사는 선 ${pct(x.gap_line, 2)}`)}</ul>
+    <p class="fine-note">사고판 것 ${num(x.rounds || 0)}번 · 환율 변화를 뺀 몫 평균 ${pct(x.premium_mean, 2)}</p>`;
+}
 const OVR_NAME = { 1: "들고 가기", "-1": "사지 않기", 0: "규칙대로" };
 const coinSym = (m) => m.replace("KRW-", "");
 const COIN_KO = { BTC: "비트코인", ETH: "이더리움", XRP: "리플", SOL: "솔라나", NEAR: "니어", ONDO: "온도", ENA: "에테나", CFG: "센트리퓨즈", MMT: "모멘텀" };
@@ -527,7 +539,7 @@ async function saveDecision(e) {
 }
 
 /* ── 전략별 ── */
-const PICKS = ["s12", "s13", "s14", "s29", "s30", "s31", "s32"];
+const PICKS = ["s12", "s13", "s14", "s29", "s30", "s31", "s32", "s34", "s36"];
 function renderPicks(d) {
   const by = Object.fromEntries((d.board || []).map((r) => [r.key, r]));
   if (!PICKS.includes(S.pick)) S.pick = PICKS[0];
@@ -555,7 +567,7 @@ function renderSlowCard(d, key) {
   const frozenLine = !fz ? "" : !fz.n ? `<p class="fine-note">첫 결정부터 내린 순간의 값으로 저장해 둡니다(판정은 저장한 결정으로).</p>` : fz.changed.length
     ? `<p class="warn-line">처음 저장한 결정과 지금 다시 계산한 결정이 다른 날이 있어요: ${fz.changed.map(esc).join(", ")}. 판정은 처음 저장한 결정으로 합니다(자료가 나중에 고쳐졌을 수 있음).</p>`
     : `<p class="fine-note">결정 ${num(fz.n)}번을 내린 순간의 값으로 저장해 두었고, 다시 계산해도 모두 같아요.</p>`;
-  const explain = { s13: explain13, s14: explain14, s12: explain12, s29: explain29, s30: explain30, s32: explain32, s31: explainBasket }[key](it.explain);
+  const explain = { s13: explain13, s14: explain14, s12: explain12, s29: explain29, s30: explain30, s32: explain32, s31: explainBasket, s34: explain34, s36: explainBasket }[key](it.explain);
   const trades = it.trades.slice(-8).reverse();
   const draw = [it, ...(it.controls || []).map((k) => items[k])].filter((v) => v && !v.error && v.curve.length > 1)
     .map((v) => ({ name: v.name, color: v === it ? "--accent" : "--ink-3", dash: v === it ? "" : SLOW_INFO[v.key].dash || "4 4", points: dayPoints(v.curve) }));
@@ -576,7 +588,8 @@ const dayLabel = (t) => { const x = new Date(t * 1000); return `${x.getUTCMonth(
 const keyItem = (s) => `<li><svg width="24" height="8" aria-hidden="true"><line x1="0" x2="24" y1="4" y2="4" stroke="var(${s.color})" stroke-width="2" stroke-dasharray="${s.dash || ""}"/></svg>${esc(s.name)}</li>`;
 function renderEquity(d) {
   const items = (d.slow && d.slow.items) || {};
-  const series = Object.values(items).filter((it) => !it.error && it.curve && it.curve.length > 1 && it.trades.length)
+  const hidden = new Set((d.board || []).filter((r) => r.home === false).map((r) => r.key));
+  const series = Object.values(items).filter((it) => !it.error && !hidden.has(it.key) && it.curve && it.curve.length > 1 && it.trades.length)
     .map((it) => ({ name: it.name, color: SLOW_INFO[it.key].color, dash: SLOW_INFO[it.key].dash, points: dayPoints(it.curve) }));
   if (!changed("equity", series)) return;
   $("eq-keys").innerHTML = series.map(keyItem).join("");

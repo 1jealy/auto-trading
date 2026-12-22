@@ -41,10 +41,13 @@ def log(msg: str) -> None:
 
 
 # ── 느린 전략 자료 ──
-def crypto_prices(markets=slow.COINS4, days: int = 200, session=None, frames: dict | None = None) -> Prices:
+HISTORY_FROM = slow.START_COIN - pd.Timedelta(days=130)  # 시작 전 90일 자료가 필요하다. '최근 며칠'로 받으면 몇 달 뒤 초반 결정이 잘려 나간다
+ETF_FROM = slow.START_ETF - pd.Timedelta(days=420)
+
+
+def crypto_prices(markets=slow.COINS4, start: datetime = HISTORY_FROM.to_pydatetime(), session=None, frames: dict | None = None) -> Prices:
     """업비트 일봉(UTC). 마지막 줄은 아직 진행 중인 오늘 캔들. frames 를 주면 고가·저가·거래대금까지 든 원래 표를 담아 준다(그래프용)."""
     end = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1)
-    start = end - timedelta(days=days)
     frames = {} if frames is None else frames
     frames.update({m: days_between(m, start, end, session) for m in markets})
     open_ = pd.DataFrame({m: f["Open"] for m, f in frames.items()}).sort_index()
@@ -52,9 +55,8 @@ def crypto_prices(markets=slow.COINS4, days: int = 200, session=None, frames: di
     return Prices(open_, close)
 
 
-def etf_prices(days: int = 420) -> Prices:
-    start = (datetime.now(KST) - timedelta(days=days)).strftime("%Y-%m-%d")
-    return load_prices(slow.ETF5 + [slow.ETF_SAFE], start, None, workers=3)
+def etf_prices() -> Prices:
+    return load_prices(slow.ETF5 + [slow.ETF_SAFE], ETF_FROM.strftime("%Y-%m-%d"), None, workers=3)
 
 
 def completed(prices: Prices, market: str, now: datetime | None = None) -> Prices:
@@ -79,7 +81,7 @@ def next_times(now: datetime | None = None) -> dict[str, float]:
         friday += timedelta(days=7)
     out = {"s13": day.timestamp(), "s14": monday.timestamp(), "s12": friday.timestamp()}
     first = (slow.START_NEW + timedelta(days=1)).tz_localize("UTC")  # 시작일 봉이 끝나는 때가 첫 결정
-    out.update({k: max(day, first).timestamp() for k in ("s29", "s30", "s31", "s32", "s33")})
+    out.update({k: max(day, first).timestamp() for k in ("s29", "s30", "s31", "s32", "s33", "s34", "s36")})
     return out
 
 
@@ -183,12 +185,12 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
             c10["p"] = crypto_prices(slow.COINS10, session=feeds.s, frames=c10["frames"])
         return c10["p"]
 
-    def basket(key: str, use_overrides: bool) -> dict:
+    def basket(key: str, use_overrides: bool, flip: bool = False) -> dict:
         p = need_coins10()
         events = []
         if use_overrides and store is not None:
-            ov = store.overrides(key)
-            events = [(o["t"], o["coin"], int(o["action"])) for o in ov]
+            ov = store.overrides("s33")  # #36 도 #33 에서 누른 것을 쓰고, 부호만 뒤집는다
+            events = [(o["t"], o["coin"], -int(o["action"]) if flip else int(o["action"])) for o in ov]
             p = slow.with_overrides(p, events)
         d = finish(key, slow.replay(key, p), p)
         _, rows = slow.TrendBasket(pv(p), use_overrides=use_overrides).walk(completed(p, "coin"))
@@ -196,7 +198,7 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
         d["explain"] = {"as_of": btc["date"].strftime("%Y-%m-%d") if btc else None,
                         "btc_in": btc["btc_in"] if btc else None, "btc_out": btc["btc_out"] if btc else None,
                         "rows": [r for r in rows if r["ticker"] != "_btc"]}
-        if use_overrides and store is not None:
+        if key == "s33" and store is not None:
             d["overrides"] = slow.judge_overrides(ov, p)[-20:]
             try:  # 그래프 자료는 커서 따로 저장한다. 못 만들어도 기록·판정은 그대로
                 write_json(COINS_PATH, {"updated": time.time(), "next": out["next"][key],
@@ -210,6 +212,28 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
         d = finish("s32", slow.replay("s32", p), p)
         d["explain"] = explain_of(slow.VolTargetTrend(pv(p)).walk(completed(p, "coin"))[1])
         return d
+
+    td: dict = {}
+
+    def need_usdt() -> Prices:
+        if "p" not in td:
+            td["p"] = slow.with_tether(crypto_prices([slow.USDT], session=feeds.s), feeds.usdkrw_daily())
+        return td["p"]
+
+    def s34() -> dict:
+        p = need_usdt()
+        res = slow.replay("s34", p)
+        d = finish("s34", res, p)
+        x = explain_of(slow.TetherPark(pv(p)).walk(completed(p, "coin"))[1])
+        if x:
+            done = slow.premium_only(res.trades, p, slow.COIN_COSTS)
+            x.update(rounds=len(done), premium_mean=sum(done) / len(done) if done else None)
+        d["explain"] = x
+        return d
+
+    def c_usdt() -> dict:
+        p = need_usdt().select([slow.USDT])
+        return finish("c_usdt", slow.replay("c_usdt", p), p)
 
     def c_btc2() -> dict:
         p = need_coins().select([slow.BTC])
@@ -254,7 +278,8 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
 
     for key, fn in (("s14", s14), ("c_btc", c_btc), ("s13", s13), ("s12", s12), ("c_etf4", c_etf4), ("c_etf5", c_etf5),
                     ("c_kodex", c_kodex), ("s29", s29), ("s30", s30), ("s31", lambda: basket("s31", False)),
-                    ("s32", s32), ("s33", lambda: basket("s33", True)), ("c_btc2", c_btc2), ("c_coin10", c_coin10)):
+                    ("s32", s32), ("s33", lambda: basket("s33", True)), ("s34", s34),
+                    ("s36", lambda: basket("s36", True, flip=True)), ("c_usdt", c_usdt), ("c_btc2", c_btc2), ("c_coin10", c_coin10)):
         guard(key, fn)
     return out
 
