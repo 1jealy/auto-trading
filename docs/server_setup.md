@@ -103,18 +103,12 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
 **안 해도 되는 선택:** '한 사람이 번 돈'(실제로 받은 주식 수 기준)까지 보려면, 위와 같은 방법으로 `.env`에 `DART_API_KEY=내DART키` 한 줄을 넣고
 `sudo systemctl restart coin-monitor`. 키는 채팅·커밋에 붙여 넣지 마세요.
 
-## 차익 관찰 화면 켜기 (/arb)
+## 차익 관찰 (/arb) — 꺼 둠
 
-국내 거래소 4곳(업비트·빗썸·코인원·코빗)의 호가를 받아 차익 틈과 모의 체결을 기록하고, **서버 주소 뒤에 `/arb`** 를 붙이면 결과가 보입니다
-(예: `https://….trycloudflare.com/arb`, 모의 투자 화면의 '차익' 링크). 접속 코드가 있어야 열립니다. 주문은 내지 않습니다.
+2026-12-25에 껐습니다. 호가가 서버가 처리할 수 있는 양의 세 배쯤 들어와서, 밀린 옛 가격을 비교하고 있었습니다(`docs/experiments.md`의 '서버 차익 관찰을 끔').
+**서버에서 따로 할 일은 없습니다.** 서비스 설정에 `--arb`가 남아 있어도 켜지지 않습니다(`crypto_live/server.py`의 `ARB_ON = False`).
 
-이미 설치한 서버에서는 한 번만:
-```bash
-cd ~/auto-trading && git pull && .venv/bin/pip install -q -e .        # websockets 설치
-sudo sed -i 's/--public --engine$/--public --engine --arb/' /etc/systemd/system/coin-monitor.service
-sudo systemctl daemon-reload && sudo systemctl restart coin-monitor
-```
-기록은 `data/paper/arb.db`에 쌓입니다. 끄려면 위 줄에서 `--arb`를 지우고 다시 시작합니다.
+지금까지의 기록은 `data/paper/arb.db`에 그대로 있습니다(판단에는 쓰지 않음).
 
 ## 다른 사람에게 보여 주기 (/share)
 

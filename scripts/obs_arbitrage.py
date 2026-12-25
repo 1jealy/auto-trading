@@ -6,6 +6,7 @@
     python scripts/obs_arbitrage.py report                # 쌓인 기록 요약
 
 - 두 거래소 이상에 있는 코인 전부를 본다. 호가가 3초 넘게 안 오면 그 거래소는 그 코인 비교에서 뺀다(가짜 틈 방지).
+- 거래소가 보낸 지 1초가 넘은 호가는 버리고 그 수(밀림)를 센다. 밀림이 계속 많으면 이 컴퓨터가 못 따라가는 것이니 기록을 믿지 말 것.
 - 서버 위치에 따라 지연이 달라진다: 시작할 때 거래소별로 호가가 오는 간격과 연결 시간을 함께 기록한다.
 - 환경 변수 PAPER_DATA_DIR 로 기록 폴더를 바꿀 수 있다(시험할 때 진짜 기록과 섞지 않기).
 """
@@ -26,8 +27,8 @@ sys.path.insert(0, str(ROOT / "src"))
 import requests  # noqa: E402
 import websockets  # noqa: E402
 
-from autotrade.arb import (EXCHANGES, PARSERS, REAL_COINS, REAL_KRW_MOVE, REAL_NOTIONAL, ArbStore, PaperArb, RealArb, Tracker, report,  # noqa: E402
-                           sim_report)
+from autotrade.arb import (EXCHANGES, PARSERS, REAL_COINS, REAL_KRW_MOVE, REAL_NOTIONAL, ArbStore, PaperArb, RealArb, Tracker,  # noqa: E402
+                           is_late, report, sim_report)
 from autotrade.paper.store import DATA_DIR  # noqa: E402
 
 UA = {"User-Agent": "Mozilla/5.0 (research; public market data)"}
@@ -95,6 +96,7 @@ class Watch:
         except Exception as e:  # noqa: BLE001
             print(f"현실 계산판(R)을 켜지 못했습니다({type(e).__name__}: {str(e)[:60]}) — 기존판(S)만", flush=True)
         self.msgs = {e: 0 for e in EXCHANGES}
+        self.late = {e: 0 for e in EXCHANGES}  # 거래소가 보낸 지 오래돼 버린 호가 수
         self.connects = {e: 0 for e in EXCHANGES}
         self.first_msg_ms = {}
         self.gaps: dict[str, list[float]] = {e: [] for e in EXCHANGES}  # 같은 코인 호가 사이 간격(초)
@@ -103,6 +105,9 @@ class Watch:
 
     def on_book(self, ex: str, coin: str, book, now: float) -> None:
         self.msgs[ex] += 1
+        if is_late(book, now):
+            self.late[ex] += 1
+            return
         k = (ex, coin)
         if k in self.last_t and len(self.gaps[ex]) < 20000:
             self.gaps[ex].append(now - self.last_t[k])
@@ -194,6 +199,7 @@ class Watch:
                 self.flush()  # 호가가 뜸할 때도 남은 기록을 저장
                 if int(time.time() - t0) % 60 < 5:
                     print(f"[{time.strftime('%H:%M:%S')}] 호가 수신 " + " ".join(f"{e} {n}" for e, n in self.msgs.items())
+                          + f" | 밀려서 버림 {sum(self.late.values())}"
                           + f" | 열린 틈 {len(self.tracker.open)}", flush=True)
         except (KeyboardInterrupt, asyncio.CancelledError):
             pass
@@ -210,7 +216,7 @@ class Watch:
             xs = sorted(xs)
             gaps[e] = {"n": len(xs), "median_ms": xs[len(xs) // 2] * 1000 if xs else None,
                        "p90_ms": xs[int(len(xs) * 0.9)] * 1000 if xs else None}
-        return {"seconds": time.time() - t0, "msgs": self.msgs, "connects": self.connects,
+        return {"seconds": time.time() - t0, "msgs": self.msgs, "late": self.late, "connects": self.connects,
                 "first_msg_ms": self.first_msg_ms, "update_gap": gaps,
                 "coins": {e: len(self.common(e)) for e in EXCHANGES}}
 
@@ -218,7 +224,7 @@ class Watch:
 def show(stats: dict, rep: dict) -> None:
     print(f"\n== 관찰 {stats['seconds'] / 60:.1f}분 · 서버 {socket.gethostname()} ==")
     print("거래소별 비교 코인 수:", stats["coins"])
-    print("받은 호가 수:", stats["msgs"], "| 연결 횟수:", stats["connects"])
+    print("받은 호가 수:", stats["msgs"], "| 밀려서 버린 수:", stats["late"], "| 연결 횟수:", stats["connects"])
     print("첫 메시지까지(연결+구독, ms):", {k: (round(v) if v else None) for k, v in stats["first_msg_ms"].items()})
     print("같은 코인 호가 사이 간격(ms, 가운데/90%):",
           {e: (round(v["median_ms"]), round(v["p90_ms"])) if v["median_ms"] else None for e, v in stats["update_gap"].items()})
@@ -299,7 +305,7 @@ def main() -> None:
     try:
         stats = asyncio.run(w.run(minutes))
     except KeyboardInterrupt:
-        stats = {"seconds": time.time() - t0, "msgs": w.msgs, "connects": w.connects, "first_msg_ms": w.first_msg_ms,
+        stats = {"seconds": time.time() - t0, "msgs": w.msgs, "late": w.late, "connects": w.connects, "first_msg_ms": w.first_msg_ms,
                  "update_gap": {}, "coins": {}}
     store.add_run(t0, time.time(), socket.gethostname(), "obs_arbitrage", stats)
     rows = [dict(r) for r in store.episodes(t0)]

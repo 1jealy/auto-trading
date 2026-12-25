@@ -5,6 +5,7 @@
 
 - 호가는 거래소 웹소켓으로 받는다(받는 쪽은 scripts/obs_arbitrage.py). 이 파일은 네트워크를 쓰지 않는다.
 - 호가가 낡았으면(마지막 수신이 STALE 초 전) 그 거래소는 비교에서 뺀다 — 낡은 값끼리 비교하면 가짜 틈이 생긴다.
+- 읽은 시각만 보면 컴퓨터가 느려 **밀려서 늦게 읽은 호가**를 새것으로 착각한다. 그래서 거래소가 보낸 시각도 함께 본다(is_late).
 - 수수료는 틈을 찾는 기준이 아니라 **나중에 판단하는 기준**이다: 기록은 gross ≥ GROSS_MIN 인 틈 전부, 수수료 가정은 보고서에서 적용한다.
 """
 
@@ -23,6 +24,7 @@ EXCHANGES = ("upbit", "bithumb", "coinone", "korbit")
 NOTIONALS = (500_000, 2_000_000)  # 한 번에 사고파는 금액(원)
 GROSS_MIN = 0.0010  # 수수료 전 0.10% 이상 남는 틈만 기록(어떤 수수료 가정으로도 이보다 작으면 의미 없음)
 STALE = 3.0  # 호가를 이 초 넘게 못 받았으면 낡은 것으로 보고 비교에서 뺀다
+LATE = 1.0  # 거래소가 보낸 시각보다 이 초 넘게 늦게 읽은 호가는 버린다(밀리지 않을 때는 0.2초 안쪽)
 # 수수료 가정(한쪽, 모두 가정치 — 거래소·등급·이벤트마다 다르니 실제 값을 확인해 고칠 것)
 FEES_STANDARD = {"upbit": 0.0005, "bithumb": 0.0025, "coinone": 0.0020, "korbit": 0.0020}
 FEE_DISCOUNT = 0.0005
@@ -71,6 +73,11 @@ def parse_korbit(msg: dict) -> tuple[str, Book, float] | None:
     book = Book.make([(x["price"], x["qty"]) for x in d["asks"]], [(x["price"], x["qty"]) for x in d["bids"]],
                      _ts(float(d.get("timestamp", msg.get("timestamp", 0)))))
     return sym[:-4].upper(), book, book.ts
+
+
+def is_late(book: Book, now: float, limit: float = LATE) -> bool:
+    """거래소가 보낸 지 limit 초가 넘은 호가인가. 보낸 시각을 모르면(0) 믿지 않는다."""
+    return now - book.ts > limit
 
 
 PARSERS = {"upbit": parse_upbit_like, "bithumb": parse_upbit_like, "coinone": parse_coinone, "korbit": parse_korbit}

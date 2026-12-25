@@ -15,7 +15,7 @@
 - `src/autotrade/paper/` — 모의 투자(포워드 테스트) 엔진. 공개 시세만 읽고 가짜 체결을 기록한다(주문 기능 없음)
 - `crypto_live/` — 코인 모니터(시세·모의 투자 화면). `코인시세.bat` 이 화면 서버와 모의 투자 엔진을 함께 켠다
 - `src/autotrade/lots.py` — #22(탈락)·#23(통과, 약함) 덩이 매수·익절·손절·추적 손절 계산(백테스트). `scripts/exp23_adaptive.py`. 자료는 `scripts/exp22_lots.py` 가 `data/cache/exp22/`에 받는다
-- `src/autotrade/arb.py`·`scripts/obs_arbitrage.py` — 국내 거래소 차익 틈 관찰·모의 체결(웹소켓, 주문 없음). `python scripts/obs_arbitrage.py run --minutes 60`, 서버는 `server.py --arb` 로 함께 돌리고 `/arb` 에서 봄(`arb_view.py`)
+- `src/autotrade/arb.py`·`scripts/obs_arbitrage.py` — 국내 거래소 차익 틈 관찰·모의 체결(웹소켓, 주문 없음). `python scripts/obs_arbitrage.py run --minutes 60`, 화면은 `/arb`(`arb_view.py`). **서버에서는 2026-12-25부터 꺼 둠**(`server.py`의 `ARB_ON=False`, `--arb`가 있어도 안 켜짐): 호가가 밀려 서버의 `arb.db` 기록은 판단에 쓰지 않는다
 - `src/autotrade/public_rules.py`·`scripts/exp24_public.py` — #24~#27 공개 자동매매 규칙 4개(변동성 돌파 등) 검증, 넷 다 탈락
 - `src/autotrade/stock_arb.py`·`scripts/obs_stock_arb.py` — 주식 차익 틈 관찰(KRX vs NXT, 같은 지수 ETF 짝). 한투 실시간 호가, `.env` 키 필요, 주문 없음
 - `src/autotrade/dart.py`·`event_swing.py` — #15 공시 받기·표 읽기, 공시 뒤 N일 보유 계산. 받은 공시는 `data/cache/dart/`(Git 제외)
@@ -71,7 +71,8 @@
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다
   `/api/paper/tape?coin=&since=`로 **새 점만** 받는다. 거래에는 앞뒤 시세를 `detail.tape`로 같이 저장한다(다시 보기용, 판정에 안 씀).
 - **서버가 작다(메모리 1GB, 약한 CPU).** 화면 요약은 2초마다 불리므로 `build_summary`에 무거운 계산을 그대로 넣지 말고 `view.cached`를 쓸 것.
-  차익 관찰은 `server.py`가 별도 프로그램(`obs_arbitrage.py serve`, 낮은 우선순위)으로 띄운다 — 같은 프로그램에 넣으면 단타 0.2초 체결이 늦어진다.
+  차익 관찰을 끈 것도 이 때문이다(호가 1초 1,700건). 다시 켠다면 코인 수부터 줄이고, `server.py`가 하던 대로 별도 프로그램(`obs_arbitrage.py serve`, 낮은 우선순위)으로 띄울 것.
+  웹소켓처럼 쌓이는 시세를 쓸 때는 읽은 시각이 아니라 **거래소가 보낸 시각**으로 낡았는지 볼 것(`arb.is_late`).
 - **실전 주문 기능과 주문용 API 키는 붙이지 않는다**(전부 모의). `.claude/settings.json`이 `.env`·토큰·PIN 파일 읽기를 막는다.
 
 ## 반드시 지킬 규칙

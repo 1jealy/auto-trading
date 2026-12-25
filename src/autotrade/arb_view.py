@@ -1,6 +1,7 @@
 """차익 모의 체결(시험 가동) 결과 화면. 기록(arb.db)을 읽기만 한다.
 
 - page(): 화면 뼈대(HTML). 숫자는 화면 안의 스크립트가 /api/arb 를 1초마다 받아 그 자리만 바꾼다(페이지 전체 새로 고침 없음).
+- off_page(): 관찰을 꺼 두었을 때의 안내(server.ARB_ON=False). 기록 파일을 열지 않는다 — 5GB 넘는 기록을 작은 서버가 읽지 않게.
 - summary(): /api/arb 가 돌려주는 숫자. 새 기록이 없으면 지난 계산을 그대로 돌려준다(보는 사람이 많아도 가볍게).
 """
 from __future__ import annotations
@@ -293,6 +294,19 @@ async function poll(){
 }
 poll(); setInterval(poll, 1000); setInterval(tick, 100);
 """
+
+
+def off_page() -> str:
+    return (
+        "<!doctype html><html lang='ko'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>차익 관찰 꺼 둠</title><style>{CSS}</style></head><body><main>"
+        "<h1>차익 관찰은 꺼 두었어요</h1>"
+        "<div class='card'><p>2026년 12월 25일에 껐어요. 거래소 네 곳에서 호가가 1초에 1,700건쯤 오는데 이 서버는 520건쯤만 처리할 수 있어서, "
+        "밀린 옛 가격을 지금 가격으로 알고 비교하고 있었어요.</p>"
+        "<p>그래서 이 서버에서 모은 차익 기록은 <b>판단에 쓰지 않아요.</b> 기록 파일은 지우지 않고 그대로 두었어요.</p>"
+        "<p>단타·느린 전략·공모주 달력은 그대로 돌아가요.</p></div>"
+        "<p><a href='/paper.html'>모의 투자 화면으로</a></p></main></body></html>"
+    )
 
 
 def page() -> str:
