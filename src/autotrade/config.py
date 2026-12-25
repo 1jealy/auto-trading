@@ -37,6 +37,13 @@ class CostModel:
         return cls(commission=0.0, sell_tax=0.0, slippage=0.0)
 
 
+# 상품별 비용(모두 가정치). ETF 는 거래세가 없다. 해외 ETF 는 수수료 0.10% + 환전 0.10% + 체결 손해 0.05%.
+KR_ETF = CostModel(commission=0.00015, sell_tax=0.0, slippage=0.0005)
+KR_LEVERAGED_ETF = CostModel(commission=0.00015, sell_tax=0.0, slippage=0.0010)
+US_ETF = CostModel(commission=0.0010, sell_tax=0.0, slippage=0.0015)
+COIN = CostModel(commission=0.0005, sell_tax=0.0, slippage=0.0010)
+
+
 # 국내 주식 매도 시 증권거래세(농어촌특별세 포함 합계). 코스피(거래세+농특세 0.15%)와 코스닥 합계가 같다.
 # (시작일, 세율). 출처: 증권거래세법 시행령 개정 연혁. 2026년 0.20%는 2025-12 입법예고(2026-01-01 양도분부터) 기사로 확인.
 STOCK_SELL_TAX = [

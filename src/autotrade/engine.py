@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Collection, Literal
+from typing import Collection, Literal, Mapping
 
 import pandas as pd
 
@@ -59,12 +59,14 @@ def run_backtest(
     integer_shares: bool = True,
     min_trade_frac: float = 0.0,
     delisted: dict[str, pd.Timestamp] | None = None,
+    costs_by_ticker: Mapping[str, CostModel] | None = None,
 ) -> BacktestResult:
     """
     min_trade_frac: 목표와의 차이가 전체 자산의 이 비율보다 작으면 거래하지 않는다.
         (전량 매도는 항상 실행) 들고 있는 종목을 매일 조금씩 다시 맞추는 비용을 막는 용도.
     delisted: 종목 → 상장폐지일(더 이상 상장돼 있지 않은 첫날). 그날 아침 보유분을
         마지막 거래 가격에 판 것으로 처리한다(매도 비용 포함).
+    costs_by_ticker: 비용이 다른 종목만 따로 정한다(예: 해외 ETF). 없는 종목은 costs 를 쓴다.
     """
     if not 0 <= min_trade_frac < 1:
         raise ValueError("min_trade_frac 은 0 이상 1 미만이어야 합니다")
@@ -73,6 +75,10 @@ def run_backtest(
         raise ValueError("백테스트에는 최소 2거래일이 필요합니다")
 
     tickers = prices.tickers
+    unknown = set(costs_by_ticker or {}) - set(tickers)
+    if unknown:
+        raise ValueError(f"costs_by_ticker 에 데이터에 없는 종목: {sorted(unknown)}")
+    special = costs_by_ticker or {}
     decision_days = rebalance_dates(dates, rebalance)
     close_ffill = prices.close.ffill()  # 거래정지 종목은 마지막 종가로 평가
 
@@ -95,7 +101,7 @@ def run_backtest(
                 price = float(close_ffill.loc[date, ticker])
                 qty = float(shares[ticker])
                 amount = qty * price
-                cost = amount * costs.sell_rate
+                cost = amount * special.get(ticker, costs).sell_rate
                 cash += amount - cost
                 shares[ticker] = 0.0
                 total_cost += cost
@@ -112,6 +118,7 @@ def run_backtest(
                 cash=cash,
                 shares=shares,
                 costs=costs,
+                costs_by_ticker=costs_by_ticker,
                 integer_shares=integer_shares,
                 min_trade_frac=min_trade_frac,
             )
@@ -162,6 +169,7 @@ def _execute(
     costs: CostModel,
     integer_shares: bool,
     min_trade_frac: float = 0.0,
+    costs_by_ticker: Mapping[str, CostModel] | None = None,
 ) -> tuple[float, list[dict], float]:
     """목표 비중으로 리밸런싱. shares 는 제자리에서 갱신하고 (현금, 거래내역, 비용)을 반환."""
     if target.empty and not (shares.to_numpy() != 0).any():  # 살 것도 가진 것도 없음 → 결과가 같은 지름길
@@ -180,6 +188,7 @@ def _execute(
 
     trades: list[dict] = []
     total_cost = 0.0
+    special = costs_by_ticker or {}
 
     # 매도 먼저
     for ticker in diff[diff < -_EPS].index:
@@ -195,7 +204,7 @@ def _execute(
         if qty <= _EPS:
             continue
         amount = qty * price
-        cost = amount * costs.sell_rate
+        cost = amount * special.get(ticker, costs).sell_rate
         cash += amount - cost
         shares[ticker] -= qty
         total_cost += cost
@@ -207,12 +216,12 @@ def _execute(
             continue
         price = float(px[ticker])
         budget = min(float(diff[ticker]), cash)
-        qty = budget / (price * (1 + costs.buy_rate))
+        qty = budget / (price * (1 + special.get(ticker, costs).buy_rate))
         qty = math.floor(qty + _EPS) if integer_shares else qty
         if qty <= _EPS:
             continue
         amount = qty * price
-        cost = amount * costs.buy_rate
+        cost = amount * special.get(ticker, costs).buy_rate
         cash -= amount + cost
         shares[ticker] += qty
         total_cost += cost
