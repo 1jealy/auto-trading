@@ -76,7 +76,7 @@ def parse_allotment(text: str) -> dict | None:
         return None
     v = [float(x.replace(",", "").replace("%", "")) if re.search(r"\d", x) else 0.0 for x in m.group(1).split()][:10]
     # 최초 수량·비율 | 청약 건수·수량·금액·비율 | 배정 건수·수량·금액·비율
-    return {"people": v[2], "asked": v[3], "given": v[7]} if v[2] > 0 and v[7] > 0 else None
+    return {"people": v[2], "asked": v[3], "given": v[7], "price": v[8] / v[7]} if v[2] > 0 and v[7] > 0 else None
 
 
 def equal_shares(people: float, asked: float, given: float, order: int = MIN_ORDER) -> float:
@@ -84,3 +84,64 @@ def equal_shares(people: float, asked: float, given: float, order: int = MIN_ORD
     if asked <= given:
         return float(order)
     return min(order, 0.5 * given / people)
+
+
+# ── 계산 (#39) ──
+CASH, SUB_FEE = 1_000_000, 2_000      # 계좌, 청약 수수료(원)
+SELL_COST = 0.0023 + 0.00015 + 0.005  # 거래세 + 수수료 + 체결 손해
+PRIOR = 20                            # 확약 비율을 견줄 바로 앞 공모주 수
+NEW_RULE = pd.Timestamp("2023-06-26")  # 첫날 가격 범위가 공모가의 60~400%로 바뀐 날
+
+
+def table(r1: pd.DataFrame, k: pd.DataFrame, nw: pd.DataFrame, allot: pd.DataFrame) -> pd.DataFrame:
+    """공모주 한 줄씩: 청약일·상장일·가격·받는 주식 수·고를지(pick). 고를지는 청약 전에 공개된 값만 쓴다."""
+    skip = "스팩|기업인수|리츠|부동산투자회사"
+    a = r1[~r1["기업명"].str.contains(skip)].copy()
+    a["book"] = pd.to_datetime(a["예측일"], format="%Y.%m.%d")
+    band = a["공모희망가(원)"].str.split("~", expand=True)
+    a["top"], a["offer"], a["lock"] = number(band[1]), number(a["공모가(원)"]), number(a["의무보유 확약"]).fillna(0.0)
+    a = a.sort_values("book", kind="stable").drop_duplicates("기업명", keep="last")
+    a["lock_mid"] = a["lock"].rolling(PRIOR).median().shift(1)  # 바로 앞 20개만 (자기 자신 제외)
+    a["pick"] = (a["offer"] >= a["top"]) & (a["lock"] >= a["lock_mid"])
+    s = k["공모주일정"].str.extract(r"(\d{4})\.(\d\d)\.(\d\d)~(\d\d)\.(\d\d)")
+    k = k.assign(sub=pd.to_datetime(s[0] + s[1] + s[2], errors="coerce"), end=pd.to_datetime(s[0] + s[3] + s[4], errors="coerce"))
+    k.loc[k["end"] < k["sub"], "end"] += pd.DateOffset(years=1)
+    n = nw.assign(list=pd.to_datetime(nw["신규상장일"], format="%Y/%m/%d"), open=number(nw["시초가(원)"]), close=number(nw["첫날종가(원)"]),
+                  offer2=number(nw["공모가(원)"]))
+    t = a.merge(n[["기업명", "list", "open", "close", "offer2"]], on="기업명").merge(
+        k.drop_duplicates("종목명")[["종목명", "sub", "end"]], left_on="기업명", right_on="종목명")
+    t = t.merge(allot[["name", "people", "asked", "given"]], left_on="기업명", right_on="name", how="left")
+    t = t[(t["sub"] >= "2021-01-01") & (t["list"] > t["end"])]
+    t["shares"] = [equal_shares(*x) if x[0] == x[0] else float("nan") for x in zip(t["people"], t["asked"], t["given"])]
+    return t[["기업명", "book", "sub", "end", "list", "offer", "offer2", "top", "lock", "lock_mid", "pick", "shares", "open", "close"]].rename(
+        columns={"기업명": "name"}).sort_values("sub", kind="stable").reset_index(drop=True)
+
+
+def run(t: pd.DataFrame, price: str = "open") -> pd.DataFrame:
+    """청약 순서대로. 증거금(10주 절반)이 모자라면 건너뛴다. 이익은 다시 넣지 않는다."""
+    tied: list[tuple[pd.Timestamp, float]] = []
+    rows = []
+    for x in t.itertuples():
+        tied = [(d, m) for d, m in tied if d >= x.sub]
+        need = MIN_ORDER * x.offer * 0.5
+        if x.shares != x.shares or sum(m for _, m in tied) + need > CASH:
+            continue
+        tied.append((x.end + pd.offsets.BDay(2), need))
+        p, fee = getattr(x, price), SUB_FEE * min(1.0, x.shares)
+        won = x.shares * (p * (1 - SELL_COST) - x.offer) - fee
+        rows.append({"name": x.name, "list": x.list, "pick": x.pick, "shares": x.shares, "paid": x.shares * x.offer, "gross": p / x.offer - 1,
+                     "won": won, "net": won / (x.shares * x.offer)})
+    return pd.DataFrame(rows)
+
+
+def summary(r: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> dict:
+    r = r[(r["list"] >= start) & (r["list"] <= end)]
+    years = ((end - start).days + 1) / 365.25
+    m = r.groupby(r["list"].dt.to_period("M"))["net"].agg(["sum", "count"])  # 달로 묶은 t: 같은 달 상장은 같이 움직인다
+    e = m["sum"] - r["net"].mean() * m["count"]
+    g = len(m)
+    se = float((e.pow(2).sum() * g / (g - 1)) ** 0.5 / len(r))
+    return {"n": len(r), "months": g, "year_won": r["won"].sum() / years, "total": r["won"].sum(), "mean_net": r["net"].mean(), "t": r["net"].mean() / se,
+            "median_net": r["net"].median(), "loss": (r["gross"] < 0).mean(), "gross": r["gross"].mean(), "shares": r["shares"].median(),
+            "ex5": r["won"].sum() - r["won"].nlargest(5).sum(), "worst": r["won"].min(), "best": r["won"].max(),
+            "weighted": (r["gross"] * r["paid"]).sum() / r["paid"].sum(), "by_year": r.groupby(r["list"].dt.year)["won"].sum().round().to_dict()}
