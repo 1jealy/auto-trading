@@ -91,6 +91,8 @@
 - 거래정지일에는 직전 종가가 그대로 채워져 들어온다 → 개별 주식은 `load_prices(with_volume=True, drop_no_trade=True)`로 불러올 것.
 - 현재 상장 종목만으로 종목군을 고르면 **생존 편향**이 생긴다 → `autotrade.universe.kospi_universe()`로 상장폐지 종목까지 포함하고,
   `run_backtest(delisted=...)`로 상장폐지를 처리할 것.
+- **KRX 정보 사이트(data.krx.co.kr)는 자동 조회를 금지하고, 걸리면 하루 막는다**(2026-12-25에 막힘). `fdr.StockListing(...)`이 이 사이트를 부르므로 반복해서 부르지 말고,
+  종목 이름·코드는 DART 공시 목록의 `stock_code`나 이미 받아 둔 파일을 쓸 것. 모의 투자 엔진은 이 사이트를 쓰지 않는다.
 - 증권거래세는 연도·시장별로 다르다. `config.py`의 기본값은 가정치이므로 실제 세율을 확인해 수정할 것.
 
 ## 1분 데이터 모으기
