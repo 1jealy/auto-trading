@@ -17,6 +17,7 @@
   이 창 안에서 함께 돈다. 엔진은 공개 시세만 읽고 주문은 내지 않는다.
 - /share: 구경용 성적표(src/autotrade/paper/share.py). **접속 코드 없이 누구나 볼 수 있는 유일한 기록 화면**이라 읽기만 되고, 고른 항목만 나온다.
 - --arb: 국내 거래소 차익 관찰(scripts/obs_arbitrage.py)도 함께 돌리고 /arb 에서 결과를 보여 준다(접속 코드 필요).
+  **2026-12-25부터 꺼 둠**: ARB_ON=False 면 --arb 를 붙여도 켜지 않는다(작은 서버가 호가를 못 따라가 밀린 가격을 비교했음).
 """
 
 from __future__ import annotations
@@ -90,6 +91,15 @@ def paper_store():
 
         PAPER["store"] = Store()
     return PAPER["store"]
+
+
+# 차익 관찰 스위치. 서버의 서비스 설정에 --arb 가 남아 있어도 여기서 끈다. 다시 켜기 전에 docs/experiments.md 의
+# '서버 차익 관찰을 끔'(2026-12-25)을 볼 것: 호가가 1초에 1,700건쯤 와서 1GB 무료 서버로는 못 따라간다.
+ARB_ON = False
+
+
+def arb_wanted(argv: list[str]) -> bool:
+    return ARB_ON and "--arb" in argv
 
 
 def start_arb() -> None:
@@ -327,9 +337,12 @@ class Handler(SimpleHTTPRequestHandler):
         """국내 거래소 차익 모의 체결(시험 가동) 화면과 숫자(/api/arb). 접속 코드 뒤에 있다(_guard)."""
         try:
             paper_store()  # src 경로 준비
-            from autotrade.arb_view import page, summary_json
+            from autotrade.arb_view import off_page, page, summary_json
 
-            body, code = (summary_json() if data else page().encode()), HTTPStatus.OK
+            if ARB_ON:
+                body, code = (summary_json() if data else page().encode()), HTTPStatus.OK
+            else:  # 기록 파일(몇 GB)은 열지 않는다
+                body, code = (b'{"off": true, "empty": true}' if data else off_page().encode()), HTTPStatus.OK
         except Exception as e:  # noqa: BLE001
             body, code = f"차익 기록을 읽지 못했습니다: {e}".encode(), HTTPStatus.INTERNAL_SERVER_ERROR
         self.send_response(code)
@@ -447,12 +460,14 @@ def main():
             print("모의 투자 엔진: 켜짐 (가짜 돈, 주문 없음). 이 창을 닫으면 단타 기록도 멈춥니다.", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"모의 투자 엔진을 켜지 못했습니다: {e}", flush=True)
-    if "--arb" in sys.argv:
+    if arb_wanted(sys.argv):
         try:
             start_arb()
             print("차익 관찰: 켜짐 (국내 거래소 4곳 호가, 주문 없음). 화면은 /arb", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"차익 관찰을 켜지 못했습니다: {e}", flush=True)
+    elif "--arb" in sys.argv:
+        print("차익 관찰: 꺼 둠 (server.py 의 ARB_ON=False)", flush=True)
     print(f"이 컴퓨터에서: http://127.0.0.1:{PORT}", flush=True)
     if PUBLIC:
         print(f"접속 코드: {PIN}   (crypto_live/.pin 에 저장됨. 모든 접속에 필요)", flush=True)

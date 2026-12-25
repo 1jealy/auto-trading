@@ -2,7 +2,7 @@
 
 import pytest
 
-from autotrade.arb import (ArbStore, Episode, Tracker, gap, net_after_fees, parse_coinone, parse_korbit,
+from autotrade.arb import (ArbStore, Episode, Tracker, gap, is_late, net_after_fees, parse_coinone, parse_korbit,
                            parse_upbit_like, report)
 from autotrade.paper.book import Book
 
@@ -234,3 +234,26 @@ def test_observer_exits_when_server_is_gone():
     p = subprocess.Popen([sys.executable, str(script), "serve"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
     p.stdin.close()  # 화면 서버가 꺼진 상황
     assert p.wait(timeout=20) == 0
+
+
+def test_backlogged_quotes_are_dropped_even_if_just_read():
+    """밀려서 늦게 읽은 호가: 방금 읽었어도 거래소가 보낸 지 오래됐으면 비교에 넣지 않는다."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("obs_arb", Path(__file__).resolve().parents[1] / "scripts" / "obs_arbitrage.py")
+    obs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(obs)
+    obs.real_setup = lambda c: (["BTC"], {"BTC": 0.0})  # 거래소에 접속하지 않음
+    now = 1_800_000_000.0
+
+    def watch(delay):
+        w = obs.Watch({"upbit": {"BTC"}, "bithumb": {"BTC"}}, ArbStore(":memory:"))
+        w.on_book("upbit", "BTC", Book.make([(100.0, 1e6)], [(99.0, 1e6)], now - 0.1), now)
+        w.on_book("bithumb", "BTC", Book.make([(103.0, 1e6)], [(102.0, 1e6)], now - delay), now + 0.05)
+        return w
+
+    ok, late = watch(0.1), watch(5.0)
+    assert len(ok.tracker.open) > 0 and ok.late["bithumb"] == 0
+    assert not late.tracker.open and not late.sim.pending and late.late["bithumb"] == 1 and late.msgs["bithumb"] == 1
+    assert is_late(Book.make([(1.0, 1.0)], [(0.9, 1.0)], 0.0), now)  # 보낸 시각을 모르면 믿지 않는다

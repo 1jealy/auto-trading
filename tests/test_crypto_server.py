@@ -175,3 +175,17 @@ def test_expired_or_broken_session_file_is_ignored(public_server):
         mod.SESSION_FILE.write_text(broken, encoding="utf-8")
         mod.load_sessions()
     assert mod.SESSIONS == {}
+
+
+def test_arb_is_off_even_with_flag_and_page_does_not_read_records(remote_server, monkeypatch):
+    mod, base = remote_server
+    assert not mod.arb_wanted(["server.py", "--public", "--engine", "--arb"])  # 서버 설정에 --arb 가 남아 있어도
+    import autotrade.arb_view as av
+
+    monkeypatch.setattr(av, "read_rows", lambda p: pytest.fail("꺼 두었는데 기록 파일을 읽음"))
+    monkeypatch.setitem(mod.PAPER, "store", object())
+    assert get(f"{base}/api/arb")[0] == 401  # 잠금은 그대로
+    cookie = login(base, "246810")[1]["Set-Cookie"].split(";")[0]
+    status, _, body = get(f"{base}/arb", cookie)
+    assert status == 200 and "꺼 두었어요" in body.decode()
+    assert get(f"{base}/api/arb", cookie)[2] == b'{"off": true, "empty": true}'
