@@ -60,6 +60,8 @@
   테스트를 통과한 코드만 올릴 것. `install.sh`의 서비스 설정을 바꾸면 사용자가 서버에서 직접 다시 실행해야 한다.
   서버는 `server.py --public --engine`: 127.0.0.1 에서만 듣고 **모든 접속에 접속 코드**를 묻는다(터널 뒤라 '이 컴퓨터면 통과'를 끔).
   임시 화면용 허깅페이스 Spaces: `deploy/hf/Dockerfile`(`--host=0.0.0.0`, 코드는 Secret `CRYPTO_LIVE_PIN`). 재시작하면 기록이 지워지므로 정식 기록용은 아님.
+- **구경용 페이지 `/share`(`paper/share.py`)는 접속 코드 없이 누구나 본다.** 보일 항목은 `public_rows`에서만 고른다: 보유 종목·회사 이름·내 판단·이유·계좌·뉴스·
+  실시간 단타·오류 내용·#36은 넣지 말 것. 10분에 한 번만 만들고, 버튼이나 쓰는 기능을 붙이지 않는다.
 - 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것. 화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#news` 로 나뉘고
   보이는 것만 그린다. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다

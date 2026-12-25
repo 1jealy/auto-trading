@@ -15,6 +15,7 @@
   접속 코드는 환경 변수 CRYPTO_LIVE_PIN 으로 정할 수 있다(다시 시작해도 같은 코드).
 - /api/paper/*: 모의 투자 기록(data/paper/)을 읽어 보여 준다. --engine 을 붙이면 모의 투자 엔진(src/autotrade/paper)도
   이 창 안에서 함께 돈다. 엔진은 공개 시세만 읽고 주문은 내지 않는다.
+- /share: 구경용 성적표(src/autotrade/paper/share.py). **접속 코드 없이 누구나 볼 수 있는 유일한 기록 화면**이라 읽기만 되고, 고른 항목만 나온다.
 - --arb: 국내 거래소 차익 관찰(scripts/obs_arbitrage.py)도 함께 돌리고 /arb 에서 결과를 보여 준다(접속 코드 필요).
 """
 
@@ -170,8 +171,10 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):  # 요청마다 찍히는 기본 로그는 끈다
         pass
 
+    cache = "no-store"
+
     def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", self.cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         super().end_headers()
@@ -239,6 +242,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         path = url.path
+        if path == "/share":  # 잠금 앞에 둔 유일한 기록 화면
+            return self._share()
         if not self._guard(path):
             return
         if path == "/":
@@ -292,6 +297,30 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(HTTPStatus.OK, {"ok": True, "note": "다음 계산(10분 안) 뒤 첫 결정부터 반영돼요"})
         except (ValueError, TypeError) as e:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": f"잘못된 요청: {e}"})
+
+    # ── 구경용 성적표 (누구나) ──
+    def _share(self):
+        try:
+            store = paper_store()
+            from autotrade.paper.share import page
+
+            plain, packed = page(store)
+        except Exception as e:  # noqa: BLE001 — 자세한 오류는 밖에 보이지 않고 서버 기록에만 남긴다
+            print(f"구경용 페이지를 만들지 못함: {type(e).__name__}: {e}", flush=True)
+            return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "잠시 뒤 다시 열어 주세요"})
+        zipped = "gzip" in self.headers.get("Accept-Encoding", "")
+        body = packed if zipped else plain
+        self.cache = "public, max-age=300"
+        self.send_response(HTTPStatus.OK)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
+                                                    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     # ── 모의 투자 기록 (읽기 전용) ──
     def _arb(self, data: bool = False):
