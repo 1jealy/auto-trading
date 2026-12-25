@@ -354,6 +354,11 @@ class Handler(SimpleHTTPRequestHandler):
                 from autotrade.paper.store import COINS_PATH, read_json
 
                 return self._json(HTTPStatus.OK, read_json(COINS_PATH) or {"updated": None, "coins": {}})
+            if what == "ipo":  # #39 공모주 달력(두 시간마다 엔진이 새로 만든다)
+                from autotrade.paper import ipo_cal
+                from autotrade.paper.store import read_json
+
+                return self._json(HTTPStatus.OK, ipo_cal.with_phase(read_json(ipo_cal.IPO_PATH)) or {"t": None, "rows": []})
             if what == "tape":  # 실시간 그래프: 새로 생긴 점만 (엔진이 메모리에 들고 있는 것)
                 from autotrade.paper.feeds import COINS
                 from autotrade.paper.view import live_tape

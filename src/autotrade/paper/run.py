@@ -6,6 +6,7 @@
 - 단타(#17·#18)와 지연 관측: 약 0.5초마다 해외 가격과 업비트 호가창을 받아 scalp.Scalper 에 넘긴다.
 - 호가 비용 기록: 1분마다 업비트·코인원 호가창에서 100만·500만·1,000만 원을 사자마자 팔 때 잃는 비율.
 - 느린 전략(#12·#13·#14)과 대조군: 10분마다 시작일 이후 시세로 다시 계산해 slow.json 에 쓴다.
+- #39 공모주 달력: 두 시간마다 공개 표를 받아 ipo.json 에 쓴다(ipo_cal).
 - #16 뉴스: 2분마다 RSS 를 받아 LLM 에 묻고(news.NewsWatcher), 10분마다 판정 계산을 news.json 에 쓴다.
 """
 
@@ -20,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 from autotrade.data import Prices, load_prices
-from autotrade.paper import news, slow
+from autotrade.paper import ipo_cal, news, slow
 from autotrade.paper.book import round_trip_cost
 from autotrade.paper.feeds import COINS, SOURCE_NAMES, Feeds, load_universe
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL, Scalper
@@ -380,6 +381,20 @@ class Engine:
             n += 1
             self.stop.wait(news.POLL)
 
+    # #39 공모주 달력: 별도 스레드
+    def ipo_loop(self) -> None:
+        self.stop.wait(20)  # 켜질 때 몰리지 않게
+        while not self.stop.is_set():
+            wait = ipo_cal.EVERY
+            try:
+                write_json(ipo_cal.IPO_PATH, ipo_cal.refresh(self.store))
+                self.errors.pop("ipo", None)
+            except Exception as e:  # noqa: BLE001
+                wait = ipo_cal.RETRY
+                self.errors["ipo"] = f"{type(e).__name__}: {str(e)[:100]}"
+                log("#39 공모주 달력 받기 실패:\n" + traceback.format_exc(limit=3))
+            self.stop.wait(wait)
+
     def run(self) -> None:
         source = self.feeds.pick_source()
         log(f"해외 가격 출처: {SOURCE_NAMES[source]}" + ("" if source == OFFICIAL_SOURCE else
@@ -395,6 +410,7 @@ class Engine:
         last_refresh = time.time()
         threading.Thread(target=self.slow_loop, daemon=True, name="paper-slow").start()
         threading.Thread(target=self.news_loop, daemon=True, name="paper-news").start()
+        threading.Thread(target=self.ipo_loop, daemon=True, name="paper-ipo").start()
 
         next_poll = time.time()
         last_upbit = last_beat = last_live = last_cost = 0.0

@@ -46,6 +46,9 @@
   (`paper/news.py`, 서버 `.env`의 `CLAUDE_CODE_OAUTH_TOKEN` 필요, 준비는 `docs/server_setup.md`).
 - **규칙·숫자는 `docs/experiments.md`에 등록한 것과 같아야 한다.** `scalp.py`의 `FORMAL`/`ALWAYS`, `slow.py`의 기준값을 바꾸면
   새 시도로 기록해야 한다.
+- **#39 공모주 달력(`paper/ipo_cal.py`, 화면 `#ipo`)**: 두 시간마다 38커뮤니케이션 공개 표를 받아 '청약/건너뛰기'를 정하고 `paper.db` ipo 표에 한 번만 굳힌다(고치지 않음).
+  고르는 식은 과거 시험과 같은 `ipo.picks` 하나만 쓴다. 판정은 2027-12-31 청약분까지. 받은 주식 수는 DART 공식 API 로만(서버 `.env`의 `DART_API_KEY`, 없으면 1주당 금액만).
+  DART 웹 화면(`/dsaf001/main.do`·`/report/viewer.do`)은 robots.txt 가 자동 접속을 금지하므로 `DartClient.document_web`을 새로 쓰지 말 것.
 - #21(코인 171개 단타)은 시작 전에 취소했다: `scalp.EXTREME_ON=False`. 코드·코인 목록(`scalp_universe.txt`)은 남아 있고, #17·#18 은 `ScalpParams.coins`(기본 4코인)로 코인을 묶어 둔다.
 - 단타 체결은 신호를 본 호가창이 아니라 **0.2초 뒤 새로 받은 호가창**으로 계산한다(`Scalper.on_book`). 이 순서를 바꾸지 말 것.
 - 느린 전략은 저장한 상태 없이 시작일 이후 시세로 매번 다시 계산한다(`slow.replay` → `run_backtest`). 아직 안 끝난 오늘 봉은
@@ -63,7 +66,7 @@
   임시 화면용 허깅페이스 Spaces: `deploy/hf/Dockerfile`(`--host=0.0.0.0`, 코드는 Secret `CRYPTO_LIVE_PIN`). 재시작하면 기록이 지워지므로 정식 기록용은 아님.
 - **구경용 페이지 `/share`(`paper/share.py`)는 접속 코드 없이 누구나 본다.** 보일 항목은 `public_rows`에서만 고른다: 보유 종목·회사 이름·내 판단·이유·계좌·뉴스·
   실시간 단타·오류 내용·#36은 넣지 말 것. 10분에 한 번만 만들고, 버튼이나 쓰는 기능을 붙이지 않는다.
-- 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것. 화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#news` 로 나뉘고
+- 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것. 화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#news` 로 나뉘고
   보이는 것만 그린다. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다
   `/api/paper/tape?coin=&since=`로 **새 점만** 받는다. 거래에는 앞뒤 시세를 `detail.tape`로 같이 저장한다(다시 보기용, 판정에 안 씀).

@@ -97,19 +97,32 @@ PRIOR = 20                            # 확약 비율을 견줄 바로 앞 공�
 NEW_RULE = pd.Timestamp("2023-06-26")  # 첫날 가격 범위가 공모가의 60~400%로 바뀐 날
 
 
-def table(r1: pd.DataFrame, k: pd.DataFrame, nw: pd.DataFrame, allot: pd.DataFrame) -> pd.DataFrame:
-    """공모주 한 줄씩: 청약일·상장일·가격·받는 주식 수·고를지(pick). 고를지는 청약 전에 공개된 값만 쓴다."""
-    skip = "스팩|기업인수|리츠|부동산투자회사"
-    a = r1[~r1["기업명"].str.contains(skip)].copy()
+SKIP = "스팩|기업인수|리츠|부동산투자회사"
+
+
+def picks(r1: pd.DataFrame) -> pd.DataFrame:
+    """수요예측 결과 표 → 공모주마다 고를지(pick). 청약 전에 공개된 값만 쓴다. 과거 시험과 달력(paper/ipo_cal.py)이 같은 함수를 쓴다."""
+    a = r1[~r1["기업명"].str.contains(SKIP)].copy()
     a["book"] = pd.to_datetime(a["예측일"], format="%Y.%m.%d")
     band = a["공모희망가(원)"].str.split("~", expand=True)
     a["top"], a["offer"], a["lock"] = number(band[1]), number(a["공모가(원)"]), number(a["의무보유 확약"]).fillna(0.0)
     a = a.sort_values("book", kind="stable").drop_duplicates("기업명", keep="last")
     a["lock_mid"] = a["lock"].rolling(PRIOR).median().shift(1)  # 바로 앞 20개만 (자기 자신 제외)
     a["pick"] = (a["offer"] >= a["top"]) & (a["lock"] >= a["lock_mid"])
+    return a
+
+
+def schedule(k: pd.DataFrame) -> pd.DataFrame:
+    """청약 일정 표에 시작일(sub)·마감일(end)을 붙인다. 해를 넘기는 일정도 맞춘다."""
     s = k["공모주일정"].str.extract(r"(\d{4})\.(\d\d)\.(\d\d)~(\d\d)\.(\d\d)")
     k = k.assign(sub=pd.to_datetime(s[0] + s[1] + s[2], errors="coerce"), end=pd.to_datetime(s[0] + s[3] + s[4], errors="coerce"))
     k.loc[k["end"] < k["sub"], "end"] += pd.DateOffset(years=1)
+    return k
+
+
+def table(r1: pd.DataFrame, k: pd.DataFrame, nw: pd.DataFrame, allot: pd.DataFrame) -> pd.DataFrame:
+    """공모주 한 줄씩: 청약일·상장일·가격·받는 주식 수·고를지(pick)."""
+    a, k = picks(r1), schedule(k)
     n = nw.assign(list=pd.to_datetime(nw["신규상장일"], format="%Y/%m/%d"), open=number(nw["시초가(원)"]), close=number(nw["첫날종가(원)"]),
                   offer2=number(nw["공모가(원)"]))
     t = a.merge(n[["기업명", "list", "open", "close", "offer2"]], on="기업명").merge(
@@ -119,6 +132,11 @@ def table(r1: pd.DataFrame, k: pd.DataFrame, nw: pd.DataFrame, allot: pd.DataFra
     t["shares"] = [equal_shares(*x) if x[0] == x[0] else float("nan") for x in zip(t["people"], t["asked"], t["given"])]
     return t[["기업명", "book", "sub", "end", "list", "offer", "offer2", "top", "lock", "lock_mid", "pick", "shares", "open", "close"]].rename(
         columns={"기업명": "name"}).sort_values("sub", kind="stable").reset_index(drop=True)
+
+
+def profit(shares: float, offer: float, price: float) -> float:
+    """한 사람의 순이익(원). 청약 수수료는 받을 확률이 1보다 작으면 그만큼만."""
+    return shares * (price * (1 - SELL_COST) - offer) - SUB_FEE * min(1.0, shares)
 
 
 def run(t: pd.DataFrame, price: str = "open") -> pd.DataFrame:
@@ -131,8 +149,8 @@ def run(t: pd.DataFrame, price: str = "open") -> pd.DataFrame:
         if x.shares != x.shares or sum(m for _, m in tied) + need > CASH:
             continue
         tied.append((x.end + pd.offsets.BDay(2), need))
-        p, fee = getattr(x, price), SUB_FEE * min(1.0, x.shares)
-        won = x.shares * (p * (1 - SELL_COST) - x.offer) - fee
+        p = getattr(x, price)
+        won = profit(x.shares, x.offer, p)
         rows.append({"name": x.name, "list": x.list, "pick": x.pick, "shares": x.shares, "paid": x.shares * x.offer, "gross": p / x.offer - 1,
                      "won": won, "net": won / (x.shares * x.offer)})
     return pd.DataFrame(rows)

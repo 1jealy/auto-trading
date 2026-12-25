@@ -54,6 +54,7 @@
     <a href="#judge" data-view="judge">내 판단</a>
     <a href="#slow" data-view="slow">전략별</a>
     <a href="#scalp" data-view="scalp">단타</a>
+    <a href="#ipo" data-view="ipo">공모주</a>
     <a href="#news" data-view="news">뉴스</a>
     <a href="/arb">차익</a>
   </nav>
@@ -76,6 +77,7 @@
         </section>
         <aside class="home-side">
           <a class="card judge-call" href="#judge" id="judge-call"></a>
+          <a class="card ipo-call" href="#ipo" id="ipo-call" hidden></a>
           <section class="card" aria-labelledby="recent-h">
             <h3 class="card-title" id="recent-h">방금 사고판 기록</h3>
             <ul class="recent" id="recent"></ul>
@@ -188,6 +190,35 @@
         <summary><b>사자마자 되팔면 잃는 비율</b><span>실제 호가로 1분마다 잰 비용, 최근 7일</span></summary>
         <p class="card-sub">수수료는 빼고 호가 때문에 잃는 몫만(가운데 값). 코인 전략 계산에는 왕복 0.20%를 가정했으니, 이 표가 그보다 작아야 넉넉한 가정이에요.</p>
         <div class="table-scroll" id="cost-table"><p class="empty">엔진이 1분 넘게 켜져 있으면 쌓여요</p></div>
+      </details>
+    </section>
+
+    <!-- #39 공모주 달력 -->
+    <section class="view" data-view="ipo" hidden>
+      <header class="lead">
+        <h2 id="ipo-line">공모주 일정을 불러오는 중이에요</h2>
+        <p>과거 시험을 통과한 규칙대로 청약할지 건너뛸지 알려드려요. 청약은 증권사 앱에서 직접 하고, 상장일 아침 첫 가격에 전부 파는 방식이에요.</p>
+      </header>
+      <p class="warn-line" id="ipo-warn" hidden></p>
+      <section class="card" aria-labelledby="ipo-next-h">
+        <h3 class="card-title" id="ipo-next-h">다가오는 청약</h3>
+        <ul class="ipo-list" id="ipo-next"></ul>
+      </section>
+      <section class="card" aria-labelledby="ipo-wait-h" id="ipo-wait-box" hidden>
+        <h3 class="card-title" id="ipo-wait-h">상장을 기다리는 공모주</h3>
+        <ul class="ipo-list" id="ipo-wait"></ul>
+      </section>
+      <section class="card" aria-labelledby="ipo-score-h">
+        <h3 class="card-title" id="ipo-score-h">규칙 성적</h3>
+        <div id="ipo-score"></div>
+      </section>
+      <section class="card" aria-labelledby="ipo-done-h">
+        <h3 class="card-title" id="ipo-done-h">최근 상장 결과 <small>첫 가격에 팔았다면</small></h3>
+        <div class="table-scroll" id="ipo-done"></div>
+      </section>
+      <details class="card fold">
+        <summary><b>어떻게 고르고, 어떻게 청약하나</b><span>처음이라면 읽어 보세요</span></summary>
+        <div id="ipo-how"></div>
       </details>
     </section>
 

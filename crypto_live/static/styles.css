@@ -793,6 +793,31 @@ a.b-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rows dt { color: var(--ink-2); }
 .rows dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* 공모주 달력 */
+.ipo-call { display: block; color: var(--ink); text-decoration: none; }
+.ipo-call[hidden] { display: none; }
+.ipo-call p { margin-top: 6px; font-size: 14px; color: var(--ink-2); }
+.ipo-call p b { color: var(--ink); }
+.ipo-call:hover .card-title { text-decoration: underline; text-underline-offset: 3px; }
+.chip-go { color: #fff; background: var(--accent); }
+.chip-skip { color: var(--ink-2); background: var(--surface-2); }
+.ipo-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.ipo-item { display: grid; grid-template-columns: 210px minmax(0, 1fr) auto; gap: 4px 20px; align-items: start; padding: 16px 0; border-top: 1px solid var(--hair); }
+.ipo-item:first-child { border-top: 0; }
+.ipo-when b { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ipo-when small { font-size: 13px; }
+.ipo-item[data-phase="open"] .ipo-when small { color: var(--accent); font-weight: 600; }
+.ipo-what h4 { font-size: 16px; font-weight: 700; line-height: 1.4; }
+.ipo-what > p { font-size: 13px; color: var(--ink-2); }
+.ipo-why { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.ipo-why li { display: flex; gap: 6px; align-items: flex-start; }
+.ipo-why svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--ink-3); }
+.ipo-why li[data-ok="true"] svg { color: var(--accent); }
+.ipo-what > .ipo-blank { margin-top: 4px; font-size: 14px; }
+.ipo-what .ipo-act { margin-top: 8px; font-size: 14px; color: var(--ink); font-weight: 600; }
+.ipo-how { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 10px; max-width: 62em; font-size: 14px; line-height: 1.6; }
+.ipo-score td small, #ipo-done th small { display: block; font-weight: 400; font-size: 12px; }
+
 /* 숫자 한 줄 */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; margin-top: 16px; padding: 14px 0; border-block: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
 .stats dt, .versus dt { font-size: 13px; color: var(--ink-2); }
@@ -961,5 +986,8 @@ a.b-name:hover { text-decoration: underline; text-underline-offset: 3px; }
   .trade { grid-template-columns: 1fr auto; }
   .trade .when { grid-column: 1 / -1; }
   .explore-note { margin: 8px 16px 0; }
+  .ipo-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .ipo-what { grid-column: 1 / -1; }
+  .ipo-item > .chip { grid-column: 2; grid-row: 1; }
 }
 #audit-close { flex: none; white-space: nowrap; }

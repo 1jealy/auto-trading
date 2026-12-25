@@ -6,6 +6,7 @@ import calendar
 import threading
 import time
 
+from autotrade.paper import ipo_cal
 from autotrade.paper.feeds import SOURCE_NAMES
 from autotrade.paper.news import NEWS_PATH
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL
@@ -166,4 +167,5 @@ def build_summary(store: Store, now: float | None = None) -> dict:
         "skips": store.skips(source, 20),
         "slow": slow,
         "news": read_json(NEWS_PATH),
+        "ipo": ipo_cal.brief(read_json(ipo_cal.IPO_PATH), now),
     }

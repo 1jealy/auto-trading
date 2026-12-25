@@ -32,7 +32,7 @@ function span(sec) {
 const icon = (name) => `<svg width="20" height="20" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
 const S = { data: null, seen: {}, trades: {}, tradeN: {}, failed: 0, view: "home", pick: store.get("pick", "s12"), scalp: store.get("scalp", "s18"),
-  coin: store.get("coin", "KRW-BTC"), range: Number(store.get("range", "90")), coins: null, coinsAt: null, draft: {}, saved: {},
+  coin: store.get("coin", "KRW-BTC"), range: Number(store.get("range", "90")), coins: null, coinsAt: null, ipo: null, ipoAt: null, draft: {}, saved: {},
   tape: { coin: store.get("tape", "BTC"), span: Number(store.get("tapeSpan", "180")), points: [], info: null } };
 const SLOW_INFO = {
   s13: { desc: "선물 펀딩비와 김치 프리미엄이 과열이 아니고, 가격이 20일 평균 위일 때만 비트코인을 듭니다. 매일 아침 9시에 확인.", color: "--s-b" },
@@ -133,6 +133,11 @@ function renderHome(d) {
   if (changed("call", [x, s33 && s33.overrides])) {
     const n = x && x.rows ? x.rows.filter((r) => r.hold).length : null, m = x && x.rows ? x.rows.filter((r) => r.override).length : 0;
     $("judge-call").innerHTML = `<h3 class="card-title">내 판단</h3><p>${n == null ? "자료를 준비하고 있어요." : `${btcLine(x)} 지금 코인 10개 중 <b>${n}개</b>를 들고, 내가 바꿔 둔 것은 <b>${m}개</b>예요.`}</p><span class="go">그래프 보고 판단하기</span>`;
+  }
+  const ip = d.ipo && d.ipo.next[0];
+  if (changed("ipo-call", [ip, d.ipo && d.ipo.open])) {
+    $("ipo-call").hidden = !ip;
+    if (ip) $("ipo-call").innerHTML = `<h3 class="card-title">공모주</h3><p>${ip.phase === "open" ? "지금 청약 중" : "다음 청약"} <b>${esc(ip.name)}</b></p><p>${ipoDays(ip)} ${ipoChip(ip)}</p>`;
   }
   const nx = d.slow && d.slow.next;
   if (nx && changed("next", nx)) {
@@ -654,6 +659,67 @@ function renderNews(d) {
     ${rows ? `<ol class="timeline short">${rows}</ol>` : `<p class="empty">회사 이름이 든 새 기사가 나오면 여기에 쌓여요</p>`}`;
 }
 
+/* ── #39 공모주 달력 ── */
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+const md = (s) => { const d = new Date(`${s}T00:00:00Z`); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${WEEK[d.getUTCDay()]})`; };
+const ipoDays = (r) => (r.sub === r.end ? md(r.sub) : `${md(r.sub)} ~ ${md(r.end)}`);
+const IPO_SAY = { buy: ["청약", "chip-go"], skip: ["건너뛰기", "chip-skip"], wait: ["아직 몰라요", ""] };
+const ipoChip = (r) => `<span class="chip ${IPO_SAY[r.verdict][1]}">${IPO_SAY[r.verdict][0]}</span>`;
+const inDays = (day, now) => Math.round((Date.parse(`${day}T00:00:00Z`) - Math.floor((now + KST) / 86400) * 86400000) / 86400000);
+const lockPct = (v) => `${num(v * 1, 2)}%`;
+/** 왜 그런지 두 줄: 가격, 확약 */
+function ipoWhy(r) {
+  const li = (ok, text) => `<li data-ok="${ok}">${icon(ok === true ? "ok" : ok === false ? "no" : "wait")}<span>${text}</span></li>`;
+  const price = r.offer == null ? li(null, `공모가가 아직 안 정해졌어요. ${num(r.top)}원 이상이면 통과`)
+    : r.offer >= r.top ? li(true, `공모가 ${num(r.offer)}원이 희망 가격 맨 위(${num(r.top)}원) 이상`) : li(false, `공모가 ${num(r.offer)}원이 희망 가격 맨 위(${num(r.top)}원)보다 낮음`);
+  const lock = r.lock == null || r.mid == null ? li(null, "기관이 '안 팔겠다'고 약속한 비율이 아직 안 나왔어요")
+    : r.lock >= r.mid ? li(true, `기관 약속 비율 ${lockPct(r.lock)}, 최근 20개의 중간(${lockPct(r.mid)}) 이상`) : li(false, `기관 약속 비율 ${lockPct(r.lock)}, 최근 20개의 중간(${lockPct(r.mid)})보다 낮음`);
+  return `<ul class="ipo-why">${price}${lock}</ul>`;
+}
+function ipoItem(r, now) {
+  const left = r.phase === "open" ? (inDays(r.end, now) <= 0 ? "오늘 오후 4시까지" : "지금 청약 중") : r.phase === "soon" ? (inDays(r.sub, now) <= 1 ? "내일 시작" : `${inDays(r.sub, now)}일 뒤`) : r.list ? `${md(r.list)} 상장` : "상장일 아직 안 나옴";
+  const blank = r.offer == null && r.lock == null;  // 아직 아무것도 안 나옴 → 한 줄로
+  const act = blank ? "" : r.phase === "wait" ? (r.verdict === "buy" ? "받았다면 상장일 아침 첫 가격에 전부 팔기" : "") : r.deposit && r.verdict !== "skip" ? `10주 청약하려면 ${won(r.deposit)} 필요` : "";
+  return `<li class="ipo-item" data-phase="${r.phase}"><p class="ipo-when"><b>${r.phase === "wait" ? left : ipoDays(r)}</b>${r.phase === "wait" ? "" : `<small>${left}</small>`}</p>
+    <div class="ipo-what"><h4>${esc(r.name)}</h4><p>${r.lead.map(esc).join(", ")}</p>${blank ? `<p class="ipo-blank">공모가가 ${num(r.top)}원 이상으로 정해져야 통과 · 10주 청약에 최대 ${won(r.deposit)} 필요</p>` : ipoWhy(r)}${act ? `<p class="ipo-act">${act}</p>` : ""}</div>${ipoChip(r)}</li>`;
+}
+async function loadIpo(d) {
+  const at = d.ipo && d.ipo.stamp;
+  if (!at || S.ipoAt === at || S.ipoBusy) return;
+  S.ipoBusy = true;
+  try { S.ipo = await getJSON("/api/paper/ipo"); S.ipoAt = at; if (S.view === "ipo") renderIpo(S.data); } catch { /* 다음 번에 다시 */ } finally { S.ipoBusy = false; }
+}
+function renderIpo(d) {
+  loadIpo(d);
+  const x = S.ipo, err = (d.engine.errors || {}).ipo;
+  if (!x || !x.t) { if (!d.ipo) $("ipo-line").textContent = err ? "공모주 일정을 아직 받지 못했어요. 15분마다 다시 해 볼게요" : "공모주 일정을 처음 받는 중이에요. 1분쯤 걸려요"; return; }
+  const old = d.now - x.t > 6 * 3600;
+  $("ipo-warn").hidden = !old;
+  if (old) $("ipo-warn").textContent = `새 일정을 받지 못하고 있어요. 아래는 ${clock(x.t, true).slice(0, -3)}에 받은 내용이라 바뀌었을 수 있어요.`;
+  if (!changed("ipo", [S.ipoAt, Math.floor((d.now + KST) / 86400)])) return;
+  const by = (p) => x.rows.filter((r) => r.phase === p), open = by("open"), soon = by("soon"), wait = by("wait"), done = by("done").sort((a, b) => (a.list < b.list ? 1 : -1));
+  const go = open.filter((r) => r.verdict === "buy");
+  $("ipo-line").textContent = go.length ? `지금 ${go.map((r) => r.name).join(", ")} 청약할 때예요` : open.length ? `지금 청약 중인 ${open.length}개는 ${open.some((r) => r.verdict === "wait") ? "아직 판단할 자료가 없어요" : "건너뛰는 게 규칙이에요"}`
+    : soon.length ? `다음 청약은 ${md(soon[0].sub)} ${soon[0].name}` : "잡힌 청약 일정이 없어요";
+  $("ipo-next").innerHTML = [...open, ...soon].map((r) => ipoItem(r, d.now)).join("") || `<li class="empty">일정이 나오면 여기에 보여요</li>`;
+  $("ipo-wait-box").hidden = !wait.length;
+  $("ipo-wait").innerHTML = wait.map((r) => ipoItem(r, d.now)).join("");
+  const P = x.past, C = x.score, man = (v) => `약 ${num(v / 10000)}만 원`;
+  const now = (s) => (s.n ? `${s.n}개 · 손해 ${s.loss}개` : "아직 없음"), each = (s) => (s.n ? `<b data-dir="${dirOf(s.each)}">${won(s.each, true)}</b>` : "—"), got = (s) => (s.known ? `<b data-dir="${dirOf(s.won)}">${won(s.won, true)}</b>${s.known < s.n ? `<small>${s.known}개만</small>` : ""}` : "—");
+  $("ipo-score").innerHTML = `<div class="table-scroll"><table class="cost tbl-s ipo-score"><thead><tr><th scope="col"></th><th scope="col">과거 시험<br>1년에 번 돈</th><th scope="col">과거 시험<br>손해 본 비율</th><th scope="col">${md(x.start)}부터<br>상장한 것</th><th scope="col">1주씩만<br>팔았다면</th><th scope="col">한 사람이<br>번 돈</th></tr></thead><tbody>
+    ${[["규칙대로 고른 것만", P.pick, C.pick], ["모두 청약", P.all, C.all], ["건너뛴 것", P.rest, C.rest]].map(([n, p, c]) => `<tr><th scope="row">${n}</th><td>${man(p.year)}</td><td>${pct(p.loss, 0, false)}</td><td>${now(c)}</td><td>${each(c)}</td><td>${got(c)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="fine-note">모두 청약하면 더 벌지만 손해 보는 날도 더 많아요. 사람마다 똑같이 나눠 받아서 돈을 더 넣어도 이익은 거의 커지지 않습니다. 과거 시험은 ${P.from.slice(0, 4)}년 ${+P.from.slice(5, 7)}월부터 3년 반 동안이고, 앞으로도 그렇다는 뜻은 아니에요.${x.dart ? "" : " '한 사람이 번 돈'은 받은 주식 수를 알아야 해서, 서버에 DART 키가 있을 때만 보여요."}</p>`;
+  $("ipo-done").innerHTML = done.length ? `<table class="cost tbl-s"><thead><tr><th scope="col">공모주</th><th scope="col">규칙</th><th scope="col">차이</th><th scope="col">1주당<br>남는 돈</th><th scope="col">공모가</th><th scope="col">첫 가격</th></tr></thead><tbody>${done.slice(0, 15).map((r) =>
+    `<tr><th scope="row">${esc(r.name)}<small>${md(r.list)}${r.late ? " · 성적 제외(늦게 봄)" : ""}</small></th><td>${ipoChip(r)}</td><td data-dir="${dirOf(r.ret)}">${r.open ? pct(r.ret, 1) : "확인 중"}</td><td data-dir="${dirOf(r.each)}">${won(r.each, true)}</td><td>${won(r.offer)}</td><td>${won(r.open)}</td></tr>`).join("")}</tbody></table>
+    <p class="fine-note">${md(x.start)} 전에 청약한 것은 참고로만 보여 주고 성적에는 넣지 않아요. 1주당 남는 돈은 세금·수수료·체결 손해를 뺀 값이에요. 청약 수수료(증권사마다 다름, 시험에서는 2,000원)는 따로 빼야 해요.</p>` : `<p class="empty">상장하면 여기에 쌓여요</p>`;
+  $("ipo-how").innerHTML = `<ol class="ipo-how">
+    <li><b>고르기.</b> 두 가지를 모두 만족할 때만 '청약'이에요. 공모가가 회사가 제시한 희망 가격의 맨 위 이상이고, 기관이 '한동안 안 팔겠다'고 약속한 비율이 최근 공모주 20개의 중간 이상(지금은 ${lockPct(x.bar)}). 둘 다 청약 며칠 전에 나와서, 그 전에는 '아직 몰라요'로 보여요.</li>
+    <li><b>청약.</b> 이름 아래에 적힌 증권사 중 한 곳에서, 청약 기간 오전에 최소 수량만 넣으세요. 과거 시험은 10주로 했고, 필요한 돈은 공모가 × 10주의 절반이에요. 최소 수량은 공모주마다 다를 수 있으니 앱에서 확인하세요.</li>
+    <li><b>기다리기.</b> 며칠 뒤 받은 주식 수가 정해지고 남은 돈은 돌아와요. 한 주도 못 받을 때가 많아요.</li>
+    <li><b>팔기.</b> 상장일 아침 9시 첫 가격에 전부 팔아요. 과거 시험에서는 그날 장이 끝날 때까지 기다리는 것보다 첫 가격이 나았어요.</li></ol>
+    <p class="fine-note">'청약/건너뛰기'는 두 숫자가 다 나온 순간 굳히고 나중에 고치지 않아요. 일정은 바뀔 수 있으니 청약 전에 증권사 앱에서 날짜와 공모가를 꼭 확인하세요. 투자 권유가 아닙니다. 마지막으로 받은 때 ${clock(x.t, true).slice(0, -3)}</p>`;
+}
+
 /* ── 돌리기 ── */
 function tick() {
   const now = Date.now() / 1000;
@@ -669,6 +735,7 @@ const VIEWS = {
     if (changed("scalp-seg", [keys, S.scalp])) $("scalp-seg").innerHTML = keys.map((k) => `<button type="button" role="radio" data-key="${k}" aria-checked="${k === S.scalp}">${esc(SCALP_NAMES[k])}</button>`).join("");
     renderLive(d); renderScalp(d, S.scalp); renderRadar(d); renderCosts(d);
   },
+  ipo: renderIpo,
   news: renderNews,
 };
 /** 주소의 # 뒤를 읽어 화면을 고른다. 예: #slow/s12, #scalp/s17 */

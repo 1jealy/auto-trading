@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS news_asks (id INTEGER PRIMARY KEY, t_ask REAL, t_answ
   ok INTEGER, error TEXT, raw TEXT, cost REAL);
 CREATE TABLE IF NOT EXISTS news_answers (link TEXT PRIMARY KEY, ask_id INTEGER, code TEXT, positive_new INTEGER,
   strength INTEGER, reason TEXT, signal INTEGER, why_not TEXT, t_answer REAL, answer TEXT);
+CREATE TABLE IF NOT EXISTS ipo (name TEXT, sub TEXT, "end" TEXT, pick INTEGER, offer REAL, top REAL, lock REAL, mid REAL, decided REAL,
+  late INTEGER, listed TEXT, open REAL, shares REAL, PRIMARY KEY (name, sub));
 """
 
 
@@ -161,6 +163,26 @@ class Store:
                 self.db.commit()
         changed = sorted(d for d, (w, _) in saved.items() if d in decisions and not _same(w, decisions[d]))
         return {"n": len(saved) + len(new), "changed": changed}
+
+    # ── #39 공모주 (한 번 적은 결정·시초가·주식 수는 덮어쓰지 않는다) ──
+    def ipo_freeze(self, r: dict) -> None:
+        with self.lock:
+            self.db.execute('INSERT OR IGNORE INTO ipo (name, sub, "end", pick, offer, top, lock, mid, decided, late) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                            tuple(r[k] for k in ("name", "sub", "end", "pick", "offer", "top", "lock", "mid", "decided", "late")))
+            self.db.commit()
+
+    def ipo_result(self, name: str, sub: str, listed: str, open_: float) -> None:
+        with self.lock:
+            self.db.execute("UPDATE ipo SET listed=?, open=? WHERE name=? AND sub=? AND open IS NULL", (listed, open_, name, sub))
+            self.db.commit()
+
+    def ipo_shares(self, name: str, sub: str, shares: float) -> None:
+        with self.lock:
+            self.db.execute("UPDATE ipo SET shares=? WHERE name=? AND sub=? AND shares IS NULL", (shares, name, sub))
+            self.db.commit()
+
+    def ipo_rows(self) -> list[dict]:
+        return [dict(r) for r in self._rows("SELECT * FROM ipo ORDER BY sub, name")]
 
     # ── 읽기 (화면) ──
     # ── #16 뉴스 ──
