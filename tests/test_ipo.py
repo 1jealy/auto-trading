@@ -28,7 +28,7 @@ def test_reports_filled_in_wrongly():
     e = ipo.parse_allotment("배정현황 일반투자자 375,000 25 204,801,460 375,000 3,072,021,900,000 25 199,653 375,000 5,625,000,000 25 계 1")
     assert (e["people"], e["asked"]) == (199653, 204801460)
     assert ipo.equal_shares(e["people"], e["asked"], e["given"]) == pytest.approx(0.939, abs=0.001)
-    # 진짜 미달(윤성에프앤씨)은 그대로 10주
+    # 사람이 적어서 절반만 나눠도 10주가 넘는 것(윤성에프앤씨)은 그대로 10주
     u = ipo.parse_allotment("배정현황 일반투자자 498,691 25.00 10,626 454,452 22,268,148,000 22.8 10,626 454,452 22,268,148,000 22.8 계 1")
     assert ipo.equal_shares(u["people"], u["asked"], u["given"]) == 10
 
