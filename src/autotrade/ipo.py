@@ -76,12 +76,16 @@ def parse_allotment(text: str) -> dict | None:
         return None
     v = [float(x.replace(",", "").replace("%", "")) if re.search(r"\d", x) else 0.0 for x in m.group(1).split()][:10]
     # 최초 수량·비율 | 청약 건수·수량·금액·비율 | 배정 건수·수량·금액·비율
-    return {"people": v[2], "asked": v[3], "given": v[7], "price": v[8] / v[7]} if v[2] > 0 and v[7] > 0 else None
+    if not (v[2] > 0 and v[7] > 0):
+        return None
+    # 회사가 칸을 잘못 채운 보고서: 사람 수 칸에 주식 수가 들어갔으면 배정받은 건수를 쓴다 (한 사람은 최소 10주를 넣으므로 알 수 있다)
+    people, asked = (v[2], v[3]) if v[2] * MIN_ORDER <= max(v[3], v[7]) or v[6] == v[2] or not v[6] else (v[6], v[2])
+    return {"people": people, "asked": asked, "given": v[7], "price": v[8] / v[7]}
 
 
 def equal_shares(people: float, asked: float, given: float, order: int = MIN_ORDER) -> float:
     """최소 수량만 넣은 한 사람이 받는 주식 수의 기댓값. 절반을 사람 수로 똑같이 나누고, 미달이면 넣은 만큼 다 받는다."""
-    if asked <= given:
+    if asked <= given and asked >= people * order:  # 진짜 미달. (청약 수량 칸에 배정 수량을 적은 보고서는 사람 수와 안 맞아서 걸러진다)
         return float(order)
     return min(order, 0.5 * given / people)
 

@@ -19,6 +19,7 @@
 - `src/autotrade/public_rules.py`·`scripts/exp24_public.py` — #24~#27 공개 자동매매 규칙 4개(변동성 돌파 등) 검증, 넷 다 탈락
 - `src/autotrade/stock_arb.py`·`scripts/obs_stock_arb.py` — 주식 차익 틈 관찰(KRX vs NXT, 같은 지수 ETF 짝). 한투 실시간 호가, `.env` 키 필요, 주문 없음
 - `src/autotrade/dart.py`·`event_swing.py` — #15 공시 받기·표 읽기, 공시 뒤 N일 보유 계산. 받은 공시는 `data/cache/dart/`(Git 제외)
+- `src/autotrade/ipo.py`·`scripts/exp39_ipo.py` — #39 공모주 첫날 팔기(과거 시험 통과). 자료는 `data/cache/exp39/`(Git 제외). DART 실적보고서는 회사마다 칸을 잘못 채운 것이 있으니 `parse_allotment`를 고치면 테스트로 확인할 것
 - `docs/ideas.md` — 아직 등록 안 한 아이디어 목록(규칙 아님)
 - `docs/plan.md` — 앞으로의 계획(#12~#18)과 고친 이유. 정확한 규칙은 `docs/experiments.md`
 

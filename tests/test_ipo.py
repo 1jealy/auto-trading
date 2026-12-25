@@ -20,6 +20,19 @@ def test_allotment_row_and_equal_shares():
     assert ipo.parse_allotment("배정현황 일반투자자 - - -") is None
 
 
+def test_reports_filled_in_wrongly():
+    # 청약 수량 칸에 배정 수량을 적은 보고서(필에너지): 미달이 아니다
+    p = ipo.parse_allotment("배정현황 일반투자자 703,125 25 484,729 703,125 23,906,250,000 25 484,729 703,125 23,906,250,000 25 기타 -")
+    assert ipo.equal_shares(p["people"], p["asked"], p["given"]) == pytest.approx(0.725, abs=0.001)
+    # 사람 수 칸에 주식 수가 들어간 보고서(이지스): 배정받은 건수를 쓴다
+    e = ipo.parse_allotment("배정현황 일반투자자 375,000 25 204,801,460 375,000 3,072,021,900,000 25 199,653 375,000 5,625,000,000 25 계 1")
+    assert (e["people"], e["asked"]) == (199653, 204801460)
+    assert ipo.equal_shares(e["people"], e["asked"], e["given"]) == pytest.approx(0.939, abs=0.001)
+    # 진짜 미달(윤성에프앤씨)은 그대로 10주
+    u = ipo.parse_allotment("배정현황 일반투자자 498,691 25.00 10,626 454,452 22,268,148,000 22.8 10,626 454,452 22,268,148,000 22.8 계 1")
+    assert ipo.equal_shares(u["people"], u["asked"], u["given"]) == 10
+
+
 def test_parse_table_reads_only_the_right_table():
     h = "<tr><td>메뉴</td><td>x</td></tr><tr><th>기업명</th><th>예측일</th><th>값</th></tr><tr><td> 가나 </td><td>2024.01.02</td><td>1,000</td></tr><tr><td>1</td></tr>"
     t = ipo.parse_table(h, ("기업명", "예측일"))
