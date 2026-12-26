@@ -50,7 +50,7 @@ def test_missing_data_keeps_the_last_page_for_a_day(mod, tmp_path):
     assert json.loads((tmp_path / "status.json").read_text(encoding="utf-8")) == {"checked": T + 3600, "page": T, "failed": {"s31": "막힘"}}
     assert mod.write(tmp_path, _data(s31="막힘"), None, T + 90_000).startswith("새로 만듦")
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
-    assert "자료를 받지 못했어요" in html and "막힘" not in html
+    assert "자료 수신 실패" in html and "막힘" not in html
 
 
 def test_workflow_uses_no_secret_and_only_writes_the_page_branch():

@@ -45,10 +45,10 @@ def test_page_shows_only_chosen_fields(data):
     html = plain.decode()
     assert gzip.decompress(packed) == plain
     assert not [s for s in (*SECRET, "/home/ubuntu", "10,340,000") if s in html]
-    assert "+3.4%" in html and "−1.2%" in html and ">+4.6%p</td>" in html and "<td>3번</td>" in html
+    assert "+3.4%" in html and "−1.2%" in html and ">+4.6%p</td>" in html and "<td>3회</td>" in html
     assert "&lt;b&gt;코인" in html and "<b>코인" not in html
-    assert "4개가 상장했고, 그중 1개가" in html and "777" not in html
-    assert "2027년 1월 4일 시작" in html and "자료를 받지 못했어요" in html and "투자 권유가 아닙니다" in html
+    assert "상장 4개 중 1개가" in html and "777" not in html
+    assert "2027년 1월 4일 시작" in html and "자료 수신 실패" in html and "투자 권유가 아닙니다" in html
     assert "<script" not in html and "<form" not in html and "<button" not in html and "{{" not in html
 
 
@@ -87,7 +87,7 @@ def test_judgement_and_hidden_strategy_show_no_daily_values(data, tmp_path):
     write_json(tmp_path / "slow.json", {"updated": 1_798_200_000.0, "items": {k: {**_item(k, "#" + k, controls=["c_btc2"]), "curve": CURVE} for k in items}
                                         | {"c_btc2": {**_item("c_btc2", "비트코인 그냥 보유", kind="control"), "curve": CURVE}}})
     html = share.page(data, now=1_798_200_100.0)[0].decode()
-    assert html.count("<figure>") == 1 and "판정하는 날 보여 줘요" in html and "#s36" not in html
+    assert html.count("<figure>") == 1 and "판정일에 공개" in html and "#s36" not in html
     head = html[html.index('class="daily"'):].split("</thead>")[0]
     assert "#s31" in head and "비트코인" in head and "#s33" not in head
     assert html[html.index('scope="row">#s33'):].split("</tr>")[0].count('class="nil"') == 1  # 사람 판단이 섞인 것은 최대 하락도 안 보인다
@@ -100,7 +100,7 @@ def test_same_start_day_shares_one_table_and_idle_strategies_have_no_chart(data,
         "c_btc": {**_item("c_btc", "비트코인 그냥 보유", kind="control", ret=0.02), "start": "2026-11-15", "curve": CURVE},
         "c_btc2": {**_item("c_btc2", "비트코인 그냥 보유 (12-23부터)", kind="control", ret=0.02), "curve": CURVE}}})
     html = share.page(data, now=1_798_200_100.0)[0].decode()
-    first, second = html.index("2026년 11월 15일에 시작"), html.index("2026년 12월 23일에 시작")
+    first, second = html.index("2026년 11월 15일 시작"), html.index("2026년 12월 23일 시작")
     assert first < html.index("#13 과열") < second < html.index("#29 바닥") and html.count("<figure>") == 1
     assert "−2.0%p" in html[second:] and "#29</th>" not in html  # 아직 안 산 전략은 날짜별 표에서 뺀다(늘 0)
 
@@ -161,7 +161,7 @@ def test_page_is_rebuilt_only_every_ten_minutes(data, monkeypatch):
     assert len(n) == 1
     share.page(data, now=t + 601)
     assert len(n) == 2
-    assert "잠시 멈춰" in share.page(data, now=t + 9000)[0].decode()
+    assert "갱신 지연" in share.page(data, now=t + 9000)[0].decode()
 
 
 def test_share_is_the_only_open_record(public_server, data):  # noqa: F811
@@ -189,13 +189,36 @@ def test_error_detail_is_not_shown(public_server, data, monkeypatch):  # noqa: F
 def test_readme_matches_the_visitor_page():
     text = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
     n = {v: sum(p[3] == v for p in PAST) for v in share.VERDICT}
-    assert f"지금까지 시도 {TRIES}번" in text and f"방법 {len(PAST)}개 중 통과 {n['pass']}개, 겨우 통과 {n['weak']}개, 탈락 {n['fail']}개" in text
-    assert not [p[0] for p in PAST if f"| #{p[0]} | {p[1]} |" not in text]
+    assert f"누적 시도 {TRIES}회" in text and f"방법 {len(PAST)}개 중 통과 {n['pass']}개, 겨우 통과 {n['weak']}개, 탈락 {n['fail']}개" in text
+    assert not [p[0] for p in PAST if f"| #{p[0]} | {p[1]} |" not in text or p[2] not in text]  # 이름도 설명도 화면과 같게
 
 
 def test_market_shows_s41_line_but_not_weights():
     row = {"slot": "S_KOSPI", "name": "코스피200", "ready": True, "close": 103.0, "ma": 100.0, "rising": True, "vol": 0.2, "exposure": 1.0, "weight": 0.25}
     items = {"s41": {"explain": {"as_of": "2026-12-28", "rows": [row, dict(row, name="코스닥", close=101.0), {"slot": "S_BTC", "name": "비트코인", "ready": False}]}}}
     rows = share.public_market(items)["rows"]
-    assert [(r["name"], r["now"], r["line"], r["ok"]) for r in rows] == [("코스피200, 200일 평균보다", "+3.0%", "+2.0% 위", True), ("코스닥, 200일 평균보다", "+1.0%", "+2.0% 위", False)]
+    assert [(r["name"], r["now"], r["line"], r["ok"]) for r in rows] == [("코스피200 (200일 평균 대비)", "+3.0%", "+2.0% 초과", True), ("코스닥 (200일 평균 대비)", "+1.0%", "+2.0% 초과", False)]
     assert all(set(r) == {"name", "key", "now", "line", "ok"} for r in rows)  # 비중·켜짐 상태는 내보내지 않는다
+
+
+def test_cumulative_return_in_text_covers_the_same_period_as_the_numbers():
+    """설명의 '누적 N%'와 옆 칸의 연평균은 같은 기간이어야 한다(#20 이 연습 기간 누적을 검증 기간 숫자 옆에 적은 적이 있다)."""
+    checked = 0
+    for n, _, text, _ in PAST:
+        m, (when, ret, *_rest) = re.search(r"누적 ([−+][\d.]+)%", text), NUMBERS[n]
+        if not m or isinstance(ret, str):
+            continue
+        total, (a, b) = float(m[1].replace("−", "-")), map(int, when.split("~"))
+        ends = sorted(((1 + ret / 100) ** y - 1) * 100 for y in (b - a, b - a + 1))  # 해의 처음·끝을 모르므로 1년 폭으로 본다
+        assert ends[0] - 0.5 <= total <= ends[1] + 0.5, (n, total, ends)
+        checked += 1
+    assert checked >= 6
+
+
+def test_public_text_is_written_in_a_plain_formal_tone(data):
+    root = Path(__file__).parents[1]
+    texts = {"README": (root / "README.md").read_text(encoding="utf-8"), "/share": share.page(data, now=1_798_200_100.0)[0].decode(),
+             "공개": share.build({}, None, None, 1_798_200_100.0, public=True), "고정": str((share.ABOUT, PAST, share.JUDGE_NOTE))}
+    for where, t in texts.items():
+        found = [w for w in re.findall(r"[가-힣]+(?:요|죠)(?![가-힣])", t) if not w.endswith(("필요", "중요", "주요", "수요", "개요", "소요"))]
+        assert not found, (where, found)

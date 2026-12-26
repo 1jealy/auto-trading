@@ -80,10 +80,10 @@ def public_market(items: dict) -> dict:
 
     def add(name: str, key: str, now: float | None, line: float | None, above: bool, fmt) -> None:
         if now is not None and line is not None:
-            rows.append({"name": name, "key": key, "now": fmt(now), "line": f"{fmt(line)} {'위' if above else '아래'}", "ok": now > line if above else now <= line})
+            rows.append({"name": name, "key": key, "now": fmt(now), "line": f"{fmt(line)} {'초과' if above else '이하'}", "ok": now > line if above else now <= line})
 
     a, b, c, d, e = ex("s13"), ex("s32"), ex("s29"), ex("s30"), ex("s34")
-    btc, fund, kimchi, tether = "비트코인 가격", "비트코인 펀딩비 (3일 평균)", "김치 프리미엄", "테더가 환율보다 비싼 정도"
+    btc, fund, kimchi, tether = "비트코인 가격", "비트코인 펀딩비 (3일 평균)", "김치 프리미엄", "테더의 환율 대비 프리미엄"
     add(btc, "s13", a.get("close"), a.get("ma"), True, _won)
     add(btc, "s32", b.get("close"), b["ma"] * (1 + slow.VolTargetTrend.BAND) if b.get("ma") else None, True, _won)
     add(fund, "s13", a.get("funding"), slow.FundingKimchi.BUY_FUNDING if a else None, False, _pct4)
@@ -94,19 +94,19 @@ def public_market(items: dict) -> dict:
     coins = [r for r in ex("s31").get("rows") or [] if r.get("close") and r.get("ma")]
     if coins:
         n = sum(r["close"] > r["ma"] * (1 + slow.TrendBasket.BAND) for r in coins)
-        rows.append({"name": f"코인 {len(coins)}개 중 60일 평균보다 2% 넘게 비싼 것", "key": "s31", "now": f"{n}개", "line": "1개 이상, 비트코인도 60일 평균 위", "ok": n > 0 and bool(ex("s31").get("btc_in"))})
+        rows.append({"name": f"대형 코인 {len(coins)}개 중 60일 평균을 2% 넘게 웃도는 수", "key": "s31", "now": f"{n}개", "line": "1개 이상, 비트코인도 60일 평균 상회", "ok": n > 0 and bool(ex("s31").get("btc_in"))})
     coins = ex("s14").get("rows") or []
     if coins:
         n = sum(r["ret"] > 0 for r in coins)
-        rows.append({"name": f"큰 코인 {len(coins)}개 중 21일 동안 오른 것", "key": "s14", "now": f"{n}개", "line": "1개 이상 (월요일마다)", "ok": n > 0})
+        rows.append({"name": f"대형 코인 {len(coins)}개 중 21일간 상승한 수", "key": "s14", "now": f"{n}개", "line": "1개 이상 (매주 월요일)", "ok": n > 0})
     for r in ex("s12").get("rows") or []:
         if r["is_stock"]:
-            rows.append({"name": f"{r['name']} ETF, 120일 평균보다", "key": "s12", "now": _pct(r["close"] / r["ma"] - 1), "line": "0% 위 (금요일마다)", "ok": bool(r["above"])})
+            rows.append({"name": f"{r['name']} ETF (120일 평균 대비)", "key": "s12", "now": _pct(r["close"] / r["ma"] - 1), "line": "0% 초과 (매주 금요일)", "ok": bool(r["above"])})
     band = slow.RisingTwoX(slow.rise_slots(), "SAFE", slow.START_41).band
     for r in ex("s41").get("rows") or []:
         if r.get("ready"):
             gap = r["close"] / r["ma"] - 1
-            rows.append({"name": f"{r['name']}, 200일 평균보다", "key": "s41", "now": _pct(gap), "line": f"{_pct(band)} 위", "ok": gap > band})
+            rows.append({"name": f"{r['name']} (200일 평균 대비)", "key": "s41", "now": _pct(gap), "line": f"{_pct(band)} 초과", "ok": gap > band})
     return {"rows": rows, "as_of": next((x["date"] for x in (a, b, c, d, e) if x.get("date")), None)}
 
 
@@ -243,16 +243,16 @@ def _bar(v: float | None, top: float) -> str:
 def _name(r: dict) -> str:
     small = "비교 기준" if r["control"] else ABOUT.get(r["key"], "")
     if r["key"] in NO_CURVE:
-        small += " 사람 판단이 섞여 날짜별 값은 판정하는 날 보여 줘요."
+        small += " 날짜별 값은 판정일에 공개."
     return f'<th scope="row">{escape(r["name"])}<small>{escape(small)}</small></th>'
 
 
 def _score_row(r: dict, top: float) -> str:
     cls = "ctl" if r["control"] else ""
     if not r["ok"]:
-        return f'<tr class="{cls}">{_name(r)}<td colspan="6" class="none">지금은 자료를 받지 못했어요</td></tr>'
+        return f'<tr class="{cls}">{_name(r)}<td colspan="6" class="none">자료 수신 실패 · 다음 갱신 때 재시도</td></tr>'
     diff = f'<td class="{_dir(r["diff"])}">{_pct(r["diff"], "%p")}</td>' if r["diff"] is not None else _NIL
-    trades = _NIL if r["control"] or r["trades"] is None else f"<td>{r['trades']:,}번</td>"
+    trades = _NIL if r["control"] or r["trades"] is None else f"<td>{r['trades']:,}회</td>"
     low, judged = _NIL if r["mdd"] is None else f"<td>{_pct(r['mdd'])}</td>", f"<td>{_dot(JUDGE[r['key']])}</td>" if r["key"] in JUDGE else _NIL
     return (f'<tr class="{cls}">{_name(r)}{_rate_td(r["ret"], "big")}{_bar(r["ret"], top)}{diff}{low}{trades}{judged}</tr>')
 
@@ -260,7 +260,7 @@ def _score_row(r: dict, top: float) -> str:
 def _score(rows: list[dict]) -> str:
     top = max((abs(r["ret"]) for r in rows if r["ret"] is not None), default=0)
     rows = sorted(rows, key=lambda r: -(r["ret"] if r["ret"] is not None else -9))
-    return _table(["이름", "수익률", '<span class="sr">그림</span>', "비교 기준보다", "가장 크게 떨어졌을 때", "거래", "판정하는 날"], [_score_row(r, top) for r in rows], "성적", "score")
+    return _table(["이름", "수익률", '<span class="sr">그림</span>', "기준 대비", "최대 낙폭", "거래", "판정일"], [_score_row(r, top) for r in rows], "성적", "score")
 
 
 def _daily(rows: list[dict], daily: dict[str, dict[str, float]], today: date) -> str:
@@ -278,7 +278,7 @@ def _daily(rows: list[dict], daily: dict[str, dict[str, float]], today: date) ->
 
     more = _table(head, [row(d) for d in days[DAYS_OPEN:]], "더 오래된 날짜별 수익률", "daily") if len(days) > DAYS_OPEN else ""
     return (f'<div><h3>날짜별 수익률</h3>{_table(head, [row(d) for d in days[:DAYS_OPEN]], "날짜별 수익률", "daily")}'
-            + (f"<details><summary>이전 {len(days) - DAYS_OPEN}일도 보기</summary>{more}</details>" if more else "") + "</div>")
+            + (f"<details><summary>이전 {len(days) - DAYS_OPEN}일 펼치기</summary>{more}</details>" if more else "") + "</div>")
 
 
 def _groups(rows: list[dict], daily: dict, curves: dict, today: date) -> str:
@@ -290,7 +290,7 @@ def _groups(rows: list[dict], daily: dict, curves: dict, today: date) -> str:
         charts = "".join(f'<div><h3>{escape(r["name"])}</h3>{_chart(curves[r["key"]], r["against"])}</div>' for r in mine if r["trades"] and len(curves.get(r["key"]) or []) >= MIN_POINTS)
         table = _daily(mine, daily, today)
         n = (today - date.fromisoformat(start)).days + 1
-        out.append(f'<section><h2>{_day(start)}에 시작 <span>{n:,}일째</span></h2>{_score(mine)}<div class="two">{charts}{table}</div></section>')
+        out.append(f'<section><h2>{_day(start)} 시작 <span>{n:,}일째</span></h2>{_score(mine)}<div class="two">{charts}{table}</div></section>')
     return "".join(out)
 
 
@@ -298,16 +298,16 @@ def _fast(rows: list[dict]) -> str:
     rows = [r for r in rows if r["fast"] and r["started"]]
     if not rows:
         return ""
-    body = [f'<tr>{_name(r)}{_rate_td(r["ret"], "big")}<td>{r["trades"]:,}번</td><td>{"–" if r["each"] is None else _pct2(r["each"])}</td><td>{escape(JUDGE_NOTE.get(r["key"], "–"))}</td></tr>' for r in rows]
-    return f'<section><h2>몇 초 만에 사고파는 전략</h2>{_table(["이름", "수익률", "거래", "한 번에 평균", "판정"], body, "초 단위 전략 성적", "score fast")}</section>'
+    body = [f'<tr>{_name(r)}{_rate_td(r["ret"], "big")}<td>{r["trades"]:,}회</td><td>{"–" if r["each"] is None else _pct2(r["each"])}</td><td>{escape(JUDGE_NOTE.get(r["key"], "–"))}</td></tr>' for r in rows]
+    return f'<section><h2>초 단위 매매 전략</h2>{_table(["이름", "수익률", "거래", "거래당 평균", "판정 시점"], body, "초 단위 전략 성적", "score fast")}</section>'
 
 
 def _market(m: dict) -> str:
     if not m["rows"]:
         return ""
-    body = [f'<tr><th scope="row">{escape(r["name"])}</th><td class="big">{r["now"]}</td><td>{escape(r["line"])}</td><td><em class="{"yes" if r["ok"] else "no"}">{"맞음" if r["ok"] else "아직"}</em></td><td>#{r["key"][1:]}</td></tr>' for r in m["rows"]]
+    body = [f'<tr><th scope="row">{escape(r["name"])}</th><td class="big">{r["now"]}</td><td>{escape(r["line"])}</td><td><em class="{"yes" if r["ok"] else "no"}">{"충족" if r["ok"] else "미충족"}</em></td><td>#{r["key"][1:]}</td></tr>' for r in m["rows"]]
     when = f' <span>{_md(m["as_of"])} 마감 기준</span>' if m["as_of"] else ""
-    return f'<section><h2>지금 시장 숫자와 사는 기준{when}</h2>{_table(["보는 숫자", "지금", "사는 기준", "지금은", "전략"], body, "시장 숫자와 사는 기준", "market")}</section>'
+    return f'<section><h2>시장 지표와 매수 조건{when}</h2>{_table(["지표", "현재값", "매수 조건", "충족 여부", "전략"], body, "시장 지표와 매수 조건", "market")}</section>'
 
 
 def _tiles(rows: list[dict], today: date) -> str:
@@ -315,8 +315,8 @@ def _tiles(rows: list[dict], today: date) -> str:
     starts = [r["start"] for r in on if r["start"]]
     days = (today - date.fromisoformat(min(starts))).days + 1 if starts else 0
     good = sum(p[3] != "fail" for p in PAST)
-    cells = [("지금 돌아가는 전략", f"{len(on)}개"), ("기록한 날", f"{days:,}일째" if days > 0 else "곧 시작"),
-             ("가짜로 사고판 횟수", f"{sum(r['trades'] or 0 for r in on):,}번"), ("지난 시험에서 통과", f"{good} / {len(PAST)}개"), ("지금까지의 시도", f"{TRIES}번")]
+    cells = [("운영 중인 전략", f"{len(on)}개"), ("기록 기간", f"{days:,}일" if days > 0 else "시작 전"),
+             ("모의 거래", f"{sum(r['trades'] or 0 for r in on):,}회"), ("과거 시험 통과", f"{good} / {len(PAST)}개"), ("누적 시도", f"{TRIES}회")]
     return '<dl class="tiles">' + "".join(f"<div><dt>{a}</dt><dd>{b}</dd></div>" for a, b in cells) + "</dl>"
 
 
@@ -333,39 +333,39 @@ def _past() -> str:
         return f'<tr><th scope="row">#{n} {escape(name)}<small>{escape(text)}</small></th><td><em class="{verdict}">{VERDICT[verdict]}</em></td>{pct(ret)}{vs}{low}<td>{when}</td></tr>'
 
     order = [p for v in VERDICT for p in PAST if p[3] == v]
-    note = ("합격·탈락을 가른 기간의 숫자이고, 비용을 뺀 거예요. 수익이 비교 대상보다 높아도 미리 적어 둔 다른 기준에서 떨어진 것이 있어요. "
-            "#15는 세 가지 중 가장 나은 실적 공시, #35는 두 가지 중 나은 코스닥150의 숫자예요.")
-    return (f'<section><h2>과거 자료로 시험한 방법 {len(PAST)}개 <span>통과 {count["pass"]} · 겨우 통과 {count["weak"]} · 탈락 {count["fail"]}</span></h2>'
-            f'{_table(["방법", "판정", "1년 평균", "비교 대상", "가장 크게 떨어졌을 때 <small>/ 비교 대상</small>", "기간"], [row(*p) for p in order], "지난 시험 결과", "past")}<p class="sub">{note}</p></section>')
+    note = ("판정에 쓴 기간의 숫자이며 매매 비용을 반영했습니다. 수익률이 비교 대상보다 높아도 사전에 정한 다른 기준에 미달하면 탈락입니다. "
+            "#5·#6·#7은 수수료가 0인 거래소 기준(호가 차이만 반영), #15는 세 공시 중 가장 나은 실적 공시, #35는 두 방법 중 나은 코스닥150의 값입니다.")
+    return (f'<section><h2>과거 자료 시험 {len(PAST)}개 <span>통과 {count["pass"]} · 겨우 통과 {count["weak"]} · 탈락 {count["fail"]}</span></h2>'
+            f'{_table(["방법", "판정", "연평균 수익률", "비교 대상", "최대 낙폭 <small>/ 비교 대상</small>", "기간"], [row(*p) for p in order], "지난 시험 결과", "past")}<p class="sub">{note}</p></section>')
 
 
 def _ipo(ipo: dict) -> str:
     body = [f'<tr><th scope="row">{y}</th><td>+{a}만 원</td><td>+{b}만 원</td></tr>' for y, a, b in IPO_YEARS]
-    now = (f"앞으로의 기록: 지금까지 {ipo['done']}개가 상장했고, 그중 {ipo['loss']}개가 공모가보다 낮게 시작했어요." if ipo["done"]
-           else "앞으로의 기록은 2026년 12월 28일부터 청약하는 공모주로 시작해요.")
-    return (f'<section><h2>#39 공모주 첫날 팔기 <span>한 사람이 번 돈, 비용 뺀 과거 계산</span></h2>'
-            f'{_table(["해", "모두 청약", "고른 것만"], body, "공모주로 번 돈", "ipo")}<p class="sub">매번 가장 적은 수량만 청약하고 상장한 날 아침에 모두 판 경우예요. {now}</p></section>')
+    now = (f"모의 기록: 상장 {ipo['done']}개 중 {ipo['loss']}개가 공모가 아래에서 시작했습니다." if ipo["done"]
+           else "모의 기록은 2026년 12월 28일 청약분부터 시작합니다.")
+    return (f'<section><h2>#39 공모주 첫날 팔기 <span>1인 순이익, 과거 자료 계산</span></h2>'
+            f'{_table(["연도", "전체 청약", "선별 청약"], body, "공모주 순이익", "ipo")}<p class="sub">최소 수량만 청약해 상장일 아침에 전량 매도한 경우입니다. {now}</p></section>')
 
 
 def render(rows: list[dict], updated: float | None, now: float, curves: dict[str, list] | None = None, ipo: dict | None = None,
            daily: dict | None = None, market: dict | None = None, public: bool = False) -> str:
     """public=True 는 깃허브 공개 주소용: 서버에만 있는 기록이 빠졌다는 말과 자료 내려받기가 붙는다."""
     today = _today(now)
-    when = f"{_kst(updated)} 기준" if updated else "첫 계산을 기다리는 중"
+    when = f"{_kst(updated)} 기준" if updated else "첫 계산 대기 중"
     if updated and now - updated > STALE:
-        when += " · 기록이 잠시 멈춰 있어요"
+        when += " · 갱신 지연"
     groups = _groups(rows, daily or {}, curves or {}, today)
     wait = [r for r in rows if not r["control"] and not r["fast"] and r["ok"] and not r["started"] and r["start"]]
     soon = "".join(f'<p class="sub"><b>{escape(r["name"])}</b>: {_day(r["start"])} 시작. {escape(ABOUT.get(r["key"], ""))}</p>' for r in wait)
-    parts = [groups or '<p class="sub">아직 기록이 쌓이지 않았어요.</p>', _fast(rows)]
+    parts = [groups or '<p class="sub">아직 기록이 없습니다.</p>', _fast(rows)]
     if soon:
-        parts.append(f'<section><h2>곧 시작하는 전략</h2>{soon}</section>')
+        parts.append(f'<section><h2>시작 예정</h2>{soon}</section>')
     parts += [_market(market or {"rows": [], "as_of": None}), _ipo(ipo or public_ipo(None)), _past()]
     if public:
-        foot = (f'<p>자료 내려받기: <a href="daily.csv">날짜별 수익률 (CSV)</a> · 규칙과 자세한 결과: <a href="{REPO}">깃허브 저장소</a></p>'
-                "<p>누구나 받을 수 있는 시세로 한 시간마다 다시 계산해요. 정식 기록은 따로 쌓고 있어서 숫자가 조금 다를 수 있어요. 몇 초 만에 사고파는 #17·#18, 뉴스 #16, 사람 판단이 들어가는 #33은 여기에 나오지 않아요.</p>")
+        foot = (f'<p>자료 내려받기: <a href="daily.csv">날짜별 수익률 (CSV)</a> · 규칙과 상세 결과: <a href="{REPO}">깃허브 저장소</a></p>'
+                "<p>공개 시세로 1시간마다 다시 계산한 값입니다. 정식 기록은 별도 서버에 저장하므로 숫자가 조금 다를 수 있습니다. 서버에서만 기록하는 #16(뉴스), #17·#18(초 단위 매매), #33(사람 판단)은 제외했습니다.</p>")
     else:
-        foot = f'<p>10분마다 새로 계산해요. 규칙과 자세한 결과: <a href="{REPO}">깃허브 저장소</a></p>'
+        foot = f'<p>10분마다 갱신합니다. 규칙과 상세 결과: <a href="{REPO}">깃허브 저장소</a></p>'
     return (_HTML.replace("{{icon}}", "icon.png" if public else "/icons/icon-192.png").replace("{{when}}", when).replace("{{tiles}}", _tiles(rows, today))
             .replace("{{foot}}", foot).replace("{{body}}", "".join(parts)))
 
@@ -404,7 +404,7 @@ _HTML = """<!DOCTYPE html>
 <meta name="color-scheme" content="light dark">
 <title>자동매매 모의 투자 기록</title>
 <meta property="og:title" content="자동매매 모의 투자 기록">
-<meta property="og:description" content="규칙을 먼저 정해 두고 가짜 돈으로 시험하는 기록입니다. 투자 권유가 아닙니다.">
+<meta property="og:description" content="사전에 정한 규칙을 모의 자금으로 시험하는 기록입니다. 투자 권유가 아닙니다.">
 <link rel="icon" href="{{icon}}">
 <style>
 :root{--page:#f6f6f3;--surface:#fcfcfb;--soft:#f0efeb;--ink:#0b0b0b;--ink-2:#52514e;--ink-3:#6f6e69;--hair:#e1e0d9;--axis:#b5b4aa;--up:#c92f2e;--down:#1f68c0;--me:#6250d6;--me-soft:#efedfb;--vs:#8a8983;--ok:#0a7a0a}
@@ -493,15 +493,15 @@ th,td{padding:8px}
 .score .big,.market .big{text-align:right;font-size:16px}
 .past tr{grid-template-columns:.8fr 1.15fr 1.15fr 1fr}.past tbody th{grid-column:1/4}.past td:nth-child(2){text-align:right}
 .score td:nth-child(n+4)::before,.past td:nth-child(n+3)::before,.fast td:nth-child(3)::before{display:block;font-size:11px;font-weight:400;color:var(--ink-3)}
-.score td:nth-child(4)::before{content:"비교 기준보다"}.score td:nth-child(5)::before{content:"최대 하락"}.score td:nth-child(6)::before{content:"거래"}.score td:nth-child(7)::before{content:"판정하는 날"}
+.score td:nth-child(4)::before{content:"기준 대비"}.score td:nth-child(5)::before{content:"최대 낙폭"}.score td:nth-child(6)::before{content:"거래"}.score td:nth-child(7)::before{content:"판정일"}
 .score .ctl{gap:0 10px}.score .ctl td:nth-child(5){grid-column:1/-1;font-size:12px;color:var(--ink-2)}.score .ctl td:nth-child(5)::before{display:inline;margin-right:4px}
-.fast td:nth-child(3)::before{content:"거래"}.fast td:nth-child(4)::before{content:"한 번에 평균"}.fast td:nth-child(5)::before{content:"판정"}.fast td:nth-child(5){grid-column:3/5}
-.past td:nth-child(3)::before{content:"1년 평균"}.past td:nth-child(4)::before{content:"비교 대상"}.past td:nth-child(5)::before{content:"최대 하락 / 비교"}.past td:nth-child(6)::before{content:"기간"}
-.market tr{grid-template-columns:1fr auto 34px}.market tbody th{grid-column:1/2}.market .big{grid-column:2/4}.market td:nth-child(3)::before{content:"사는 기준 ";color:var(--ink-3)}.market td:nth-child(5){text-align:right}
+.fast td:nth-child(3)::before{content:"거래"}.fast td:nth-child(4)::before{content:"거래당 평균"}.fast td:nth-child(5)::before{content:"판정 시점"}.fast td:nth-child(5){grid-column:3/5}
+.past td:nth-child(3)::before{content:"연평균"}.past td:nth-child(4)::before{content:"비교 대상"}.past td:nth-child(5)::before{content:"최대 낙폭 / 비교"}.past td:nth-child(6)::before{content:"기간"}
+.market tr{grid-template-columns:1fr auto 34px}.market tbody th{grid-column:1/2}.market .big{grid-column:2/4}.market td:nth-child(3)::before{content:"매수 조건 ";color:var(--ink-3)}.market td:nth-child(5){text-align:right}
 }
 </style></head><body><main>
 <div class="top"><h1>자동매매 모의 투자 기록</h1><p class="when">{{when}}</p></div>
-<p class="warn"><b>실제 돈은 쓰지 않아요.</b> 가짜 돈으로 하는 시험이고 <b>투자 권유가 아닙니다.</b> 수익률은 비용을 뺀 거예요.</p>
+<p class="warn">실제 주문 기능이 없는 모의 투자 기록이며, <b>투자 권유가 아닙니다.</b> 전략별 모의 자금 1,000만 원 기준, 매매 비용 반영.</p>
 {{tiles}}
 {{body}}
 <footer>{{foot}}</footer>
