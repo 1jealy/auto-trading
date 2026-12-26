@@ -1,10 +1,12 @@
-"""구경용 페이지(/share): 접속 코드 없이 누구나 보는 성적표.
+"""구경용 페이지: 접속 코드 없이 누구나 보는 기록. 글보다 숫자를 먼저 보여 준다.
 
-- **보여 줄 것만 골라 담는다**(public_rows·public_curve·public_ipo). 성적표(view.scoreboard)에 새 항목이 생겨도 여기에는 저절로 나오지 않는다.
-  보이는 것: 전략 이름과 한 줄 설명, 시작일·판정일, 수익률과 그 그래프(비율만, 금액 없음), 비교 기준보다 얼마나, 가장 크게 떨어졌을 때, 거래 횟수,
-  공모주 기록의 개수, 고정된 글(share_text.py: 지난 시험 결과·배운 것·일정).
+같은 화면을 두 곳에서 쓴다: 서버의 /share(page)와, 한 시간마다 공개 시세로 다시 계산하는 깃허브 공개 주소(scripts/build_public.py).
+
+- **보여 줄 것만 골라 담는다**(public_rows·public_curve·public_daily·public_market·public_ipo). 성적표(view.scoreboard)에 새 항목이 생겨도 저절로 나오지 않는다.
+  보이는 것: 전략 이름과 한 줄 설명, 시작일·판정일, 날짜별 수익률(비율만, 금액 없음), 비교 기준보다 얼마나, 가장 크게 떨어졌을 때, 거래 횟수,
+  누구나 볼 수 있는 시장 숫자와 규칙의 기준값, 공모주 기록의 개수, 고정된 자료(share_text.py: 지난 시험 결과).
   안 보이는 것: 들고 있는 종목·회사 이름, 내 판단과 이유, 계좌, 뉴스, 실시간 단타, 오류 내용, #36(view.HIDE_HOME).
-  #33 은 그래프를 안 그린다(NO_CURVE): 규칙만 따른 #31 과 견주면 언제 무엇을 막았는지 짐작할 수 있다.
+  #33 은 날짜별 값을 안 보인다(NO_CURVE): 규칙만 따른 #31 과 견주면 언제 무엇을 막았는지 짐작할 수 있다.
 - 서버가 작으므로 10분에 한 번만 만들고, 그 사이에는 만들어 둔 것을 그대로 준다. 스크립트도 버튼도 없다(그래프는 그림으로 그려 보낸다).
 """
 
@@ -14,12 +16,13 @@ import gzip
 import math
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 
 from autotrade.paper.ipo_cal import IPO_PATH
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL
-from autotrade.paper.share_text import ABOUT, IPO_YEARS, JUDGE, JUDGE_NOTE, LESSONS, PAST, STEPS, TRIES, VERDICT, plan
+from autotrade.paper import slow
+from autotrade.paper.share_text import ABOUT, IPO_YEARS, JUDGE, JUDGE_NOTE, NUMBERS, PAST, SHORT, TRIES, VERDICT
 from autotrade.paper.store import OFFICIAL_SOURCE, SLOW_PATH, Store, read_json
 from autotrade.paper.view import HIDE_HOME, _scalp, _thin, scoreboard
 
@@ -28,9 +31,16 @@ EVERY_EMPTY = 30.0  # 아직 보여 줄 것이 없을 때
 STALE = 3600.0      # 마지막 계산이 이보다 오래됐으면 화면에 알린다
 NO_CURVE = {"s33"}  # 사람의 판단이 드러날 수 있어 그래프를 안 그린다
 MIN_POINTS = 3      # 점이 이보다 적으면 그래프를 안 그린다
+DAYS_OPEN = 8       # 날짜별 표에서 바로 보이는 날 수. 나머지는 접어 둔다
+REPO = "https://github.com/1jealy/auto-trading"
 
 _PAGE: dict = {"at": 0.0, "ttl": 0.0, "body": None}
 _LOCK = threading.Lock()
+
+
+def _start(key: str) -> str | None:
+    """등록한 시작일. 자료를 못 받은 전략도 제자리에 '못 받았다'고 나오게 한다."""
+    return slow.SPECS[key].start.strftime("%Y-%m-%d") if key in slow.SPECS else None
 
 
 def public_rows(board: list[dict]) -> list[dict]:
@@ -42,11 +52,57 @@ def public_rows(board: list[dict]) -> list[dict]:
         ok = not r.get("error")
         rows.append({
             "key": r["key"], "name": r["name"], "control": r["group"] == "control", "fast": r["group"] == "scalp", "ok": ok,
-            "started": bool(r.get("started")), "start": r.get("start"), "ret": r.get("ret") if ok else None,
+            "started": bool(r.get("started")), "start": r.get("start") or _start(r["key"]), "ret": r.get("ret") if ok else None,
             "mdd": r.get("mdd") if ok and r["key"] not in NO_CURVE else None, "trades": r.get("trades") if ok else None,
             "each": r.get("mean_net") if ok else None, "diff": r.get("diff"), "against": r.get("against"),
         })
     return rows
+
+
+def _rate(item: dict | None) -> dict[str, float]:
+    c = (item or {}).get("curve") or []
+    return {d: v / c[0][1] - 1 for d, v in c}
+
+
+def public_daily(rows: list[dict], items: dict) -> dict[str, dict[str, float]]:
+    """날짜별 수익률 {전략: {날짜: 시작한 뒤 수익률}}. 비율만 담고, 사람 판단이 섞인 것과 숨긴 것은 뺀다."""
+    ok = [r["key"] for r in rows if r["ok"] and r["started"] and r["key"] not in NO_CURVE and r["key"] not in HIDE_HOME]
+    return {k: _rate(items[k]) for k in ok if k in items}
+
+
+def public_market(items: dict) -> dict:
+    """누구나 볼 수 있는 시장 숫자와, 등록해 둔 규칙의 '사는 기준'. 무엇을 들고 있는지는 담지 않는다."""
+    def ex(key: str) -> dict:
+        it = items.get(key) or {}
+        return {} if it.get("error") else it.get("explain") or {}
+
+    rows: list[dict] = []
+
+    def add(name: str, key: str, now: float | None, line: float | None, above: bool, fmt) -> None:
+        if now is not None and line is not None:
+            rows.append({"name": name, "key": key, "now": fmt(now), "line": f"{fmt(line)} {'위' if above else '아래'}", "ok": now > line if above else now <= line})
+
+    a, b, c, d, e = ex("s13"), ex("s32"), ex("s29"), ex("s30"), ex("s34")
+    btc, fund, kimchi, tether = "비트코인 가격", "비트코인 펀딩비 (3일 평균)", "김치 프리미엄", "테더가 환율보다 비싼 정도"
+    add(btc, "s13", a.get("close"), a.get("ma"), True, _won)
+    add(btc, "s32", b.get("close"), b["ma"] * (1 + slow.VolTargetTrend.BAND) if b.get("ma") else None, True, _won)
+    add(fund, "s13", a.get("funding"), slow.FundingKimchi.BUY_FUNDING if a else None, False, _pct4)
+    add(fund, "s29", c.get("funding"), c.get("line"), False, _pct4)
+    add(kimchi, "s13", a.get("kimchi"), a.get("k_buy"), False, _pct2)
+    add(kimchi, "s30", d.get("kimchi"), d.get("low"), False, _pct2)
+    add(tether, "s34", e.get("premium"), min(e["low"], e["gap_line"]) if e.get("low") is not None and e.get("gap_line") is not None else None, False, _pct2)
+    coins = [r for r in ex("s31").get("rows") or [] if r.get("close") and r.get("ma")]
+    if coins:
+        n = sum(r["close"] > r["ma"] * (1 + slow.TrendBasket.BAND) for r in coins)
+        rows.append({"name": f"코인 {len(coins)}개 중 60일 평균보다 2% 넘게 비싼 것", "key": "s31", "now": f"{n}개", "line": "1개 이상, 비트코인도 60일 평균 위", "ok": n > 0 and bool(ex("s31").get("btc_in"))})
+    coins = ex("s14").get("rows") or []
+    if coins:
+        n = sum(r["ret"] > 0 for r in coins)
+        rows.append({"name": f"큰 코인 {len(coins)}개 중 21일 동안 오른 것", "key": "s14", "now": f"{n}개", "line": "1개 이상 (월요일마다)", "ok": n > 0})
+    for r in ex("s12").get("rows") or []:
+        if r["is_stock"]:
+            rows.append({"name": f"{r['name']} ETF, 120일 평균보다", "key": "s12", "now": _pct(r["close"] / r["ma"] - 1), "line": "0% 위 (금요일마다)", "ok": bool(r["above"])})
+    return {"rows": rows, "as_of": next((x["date"] for x in (a, b, c, d, e) if x.get("date")), None)}
 
 
 def public_curve(row: dict, scalp: dict, items: dict) -> list[tuple[str, float, float | None]]:
@@ -58,12 +114,8 @@ def public_curve(row: dict, scalp: dict, items: dict) -> list[tuple[str, float, 
         cap = scalp[key]["capital"]
         return [(time.strftime("%Y-%m-%d", time.gmtime(t + 9 * 3600)), v / cap, None) for t, v in _thin(scalp[key].get("curve") or [])]
 
-    def rate(item: dict | None) -> dict[str, float]:
-        c = (item or {}).get("curve") or []
-        return {d: v / c[0][1] - 1 for d, v in c}
-
-    me = rate(items.get(key))
-    vs = rate(next((it for it in items.values() if it["name"] == row["against"] and not it.get("error")), None)) if row["against"] else {}
+    me = _rate(items.get(key))
+    vs = _rate(next((it for it in items.values() if it["name"] == row["against"] and not it.get("error")), None)) if row["against"] else {}
     return [(d, me[d], vs.get(d)) for d in _thin([d for d in me if not vs or d in vs])]
 
 
@@ -79,12 +131,28 @@ def _pct(v: float, unit: str = "%") -> str:
     return ("0.0" if s in ("+0.0", "-0.0") else s.replace("-", "−")) + unit
 
 
+def _pct2(v: float) -> str:
+    return f"{v * 100:+.2f}%".replace("-", "−")
+
+
+def _pct4(v: float) -> str:
+    return f"{v * 100:+.4f}%".replace("-", "−")
+
+
+def _won(v: float) -> str:
+    return f"{v:,.0f}원"
+
+
 def _dir(v: float) -> str:
     return "up" if round(v, 3) > 0 else "down" if round(v, 3) < 0 else "flat"
 
 
 def _day(s: str | None) -> str:
     return f"{int(s[:4])}년 {int(s[5:7])}월 {int(s[8:10])}일" if s else ""
+
+
+def _dot(s: str | None) -> str:
+    return f"{s[:4]}.{int(s[5:7])}.{int(s[8:10])}" if s else ""
 
 
 def _md(s: str) -> str:
@@ -99,22 +167,6 @@ def _kst(t: float) -> str:
 def _today(now: float) -> date:
     k = time.gmtime(now + 9 * 3600)
     return date(k.tm_year, k.tm_mon, k.tm_mday)
-
-
-def _judged(rows: list[dict]) -> list[dict]:
-    return [r for r in rows if not r["control"] and r["started"] and r["diff"] is not None]
-
-
-def _lead(rows: list[dict]) -> str:
-    judged = _judged(rows)
-    if not judged:
-        return "아직 비교할 만큼 기록이 쌓이지 않았어요."
-    ahead = [r for r in judged if round(r["diff"], 3) > 0]
-    if not ahead:
-        return f"비교할 수 있는 전략 {len(judged)}개 중 비교 기준을 앞선 것은 아직 없어요."
-    idle = sum(not r["trades"] for r in ahead)
-    more = "" if not idle else " 모두 아직 사지 않고 쉰 덕분이에요." if idle == len(ahead) else f" 그중 {idle}개는 아직 사지 않고 쉰 덕분이에요."
-    return f"비교할 수 있는 전략 {len(judged)}개 중 {len(ahead)}개가 비교 기준을 앞서 있어요.{more}"
 
 
 # ── 그림 ──
@@ -160,133 +212,165 @@ def _chart(points: list[tuple[str, float, float | None]], against: str | None) -
             f'<div class="days" aria-hidden="true"><span>{_md(first)}</span><span>{_md(last)}</span></div></figure>')
 
 
-def _until(r: dict, today: date) -> str:
-    """판정까지 얼마나 왔나. 날짜가 정해진 것만 막대를 그린다."""
-    if r["key"] not in JUDGE or not r["start"]:
-        return ""
-    a, b = date.fromisoformat(r["start"]), date.fromisoformat(JUDGE[r["key"]])
-    left, part = (b - today).days, min(1.0, max(0.0, (today - a).days / (b - a).days))
-    text = f"판정까지 {left}일" if left > 0 else "판정할 날이 됐어요"
-    return f'<div class="until"><span>{text}</span><div class="bar"><i style="width:{part * 100:.0f}%"></i></div><span>{_day(JUDGE[r["key"]])}</span></div>'
+# ── 표 ──
+_NIL = '<td class="nil">–</td>'  # 폰에서는 빈칸을 아예 숨긴다
 
 
-def _card(r: dict, points: list, today: date) -> str:
-    about = f"<p>{escape(ABOUT[r['key']])}</p>" if r["key"] in ABOUT else ""
-    head = f'<div><h3>{escape(r["name"])}</h3>{about}</div>'
+def _table(head: list[str], rows: list[str], label: str, cls: str = "") -> str:
+    """옆으로 긴 표는 표만 옆으로 밀어서 본다."""
+    ths = "".join(f'<th scope="col">{h}</th>' for h in head)
+    return f'<div class="scroll" role="region" aria-label="{label}" tabindex="0"><table class="{cls}"><thead><tr>{ths}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+
+
+def _rate_td(v: float | None, cls: str = "") -> str:
+    return f'<td class="nil {cls}">–</td>' if v is None else f'<td class="{_dir(v)} {cls}">{_pct(v)}</td>'
+
+
+def _bar(v: float | None, top: float) -> str:
+    """0 을 가운데 두고 왼쪽이 손해, 오른쪽이 이익. 같은 표 안에서 가장 큰 값이 끝까지 간다."""
+    if v is None:
+        return '<td class="barcell"></td>'
+    w = abs(v) / top * 50 if top else 0
+    side = f"left:50%;width:{w:.1f}%" if v >= 0 else f"left:{50 - w:.1f}%;width:{w:.1f}%"
+    return f'<td class="barcell"><div><i style="{side}"></i></div></td>'
+
+
+def _name(r: dict) -> str:
+    small = "비교 기준" if r["control"] else ABOUT.get(r["key"], "")
+    if r["key"] in NO_CURVE:
+        small += " 사람 판단이 섞여 날짜별 값은 판정하는 날 보여 줘요."
+    return f'<th scope="row">{escape(r["name"])}<small>{escape(small)}</small></th>'
+
+
+def _score_row(r: dict, top: float) -> str:
+    cls = "ctl" if r["control"] else ""
     if not r["ok"]:
-        return f'<li><header>{head}</header><p class="note">지금은 자료를 받지 못했어요</p></li>'
-    if len(points) >= MIN_POINTS:
-        body = _chart(points, r["against"])
-    elif r["key"] in NO_CURVE:
-        body = '<p class="note">사람의 판단이 섞여 있어서, 판정하는 날까지 그래프는 보여 주지 않아요.</p>'
-    else:
-        body = '<p class="note">그래프는 기록이 며칠 쌓이면 나와요.</p>'
-    facts = []
-    if r["diff"] is not None:
-        facts.append(f"{escape(r['against'])}보다 <b>{_pct(r['diff'], '%p')}</b>")
-    facts.append(f"거래 {r['trades']:,}번")
-    if r["each"] is not None:
-        facts.append(f"한 번에 평균 <b>{r['each'] * 100:+.2f}%</b>".replace("-", "−"))
-    if r["mdd"] is not None:
-        facts.append(f"가장 크게 떨어졌을 때 {_pct(r['mdd'])}")
-    if r["start"]:
-        facts.append(f"{_day(r['start'])} 시작")
-    if r["key"] in JUDGE_NOTE:
-        facts.append(f"{JUDGE_NOTE[r['key']]} 판정")
-    return (f'<li><header>{head}<strong class="{_dir(r["ret"])}">{_pct(r["ret"])}</strong></header>{body}'
-            f'<p class="facts">{"".join(f"<span>{f}</span>" for f in facts)}</p>{_until(r, today)}</li>')
+        return f'<tr class="{cls}">{_name(r)}<td colspan="6" class="none">지금은 자료를 받지 못했어요</td></tr>'
+    diff = f'<td class="{_dir(r["diff"])}">{_pct(r["diff"], "%p")}</td>' if r["diff"] is not None else _NIL
+    trades = _NIL if r["control"] or r["trades"] is None else f"<td>{r['trades']:,}번</td>"
+    low, judged = _NIL if r["mdd"] is None else f"<td>{_pct(r['mdd'])}</td>", f"<td>{_dot(JUDGE[r['key']])}</td>" if r["key"] in JUDGE else _NIL
+    return (f'<tr class="{cls}">{_name(r)}{_rate_td(r["ret"], "big")}{_bar(r["ret"], top)}{diff}{low}{trades}{judged}</tr>')
 
 
-def _waiting(rows: list[dict]) -> str:
-    """아직 한 번도 사지 않은 전략. 수익률이 모두 0이라 그래프 대신 한 줄로 보여 준다."""
+def _score(rows: list[dict]) -> str:
+    top = max((abs(r["ret"]) for r in rows if r["ret"] is not None), default=0)
+    rows = sorted(rows, key=lambda r: -(r["ret"] if r["ret"] is not None else -9))
+    return _table(["이름", "수익률", '<span class="sr">그림</span>', "비교 기준보다", "가장 크게 떨어졌을 때", "거래", "판정하는 날"], [_score_row(r, top) for r in rows], "성적", "score")
+
+
+def _daily(rows: list[dict], daily: dict[str, dict[str, float]], today: date) -> str:
+    """최근 날부터 내려가는 날짜별 수익률. 아직 한 번도 사지 않은 전략은 늘 0이라 뺀다."""
+    cols = [r for r in rows if r["key"] in daily and (r["control"] or r["trades"])]
+    days = sorted({d for r in cols for d in daily[r["key"]]}, reverse=True)
+    if not cols or len(days) < 2:
+        return ""
+    head = ["날짜"] + [escape(SHORT.get(r["key"], r["name"].split()[0])) for r in cols]
+    live = {today.isoformat(), (today - timedelta(days=1)).isoformat()} if any(r["key"] in ("c_btc", "c_btc2") for r in cols) else {today.isoformat()}
+
+    def row(d: str) -> str:
+        cells = "".join(_rate_td(daily[r["key"]].get(d), "" if r["control"] else "mine") for r in cols)
+        return f'<tr><th scope="row">{_md(d)}{" <small>(진행 중)</small>" if d == days[0] and d in live else ""}</th>{cells}</tr>'
+
+    more = _table(head, [row(d) for d in days[DAYS_OPEN:]], "더 오래된 날짜별 수익률", "daily") if len(days) > DAYS_OPEN else ""
+    return (f'<div><h3>날짜별 수익률</h3>{_table(head, [row(d) for d in days[:DAYS_OPEN]], "날짜별 수익률", "daily")}'
+            + (f"<details><summary>이전 {len(days) - DAYS_OPEN}일도 보기</summary>{more}</details>" if more else "") + "</div>")
+
+
+def _groups(rows: list[dict], daily: dict, curves: dict, today: date) -> str:
+    """같은 날 시작한 전략과 비교 기준을 한 표에 둔다(시작한 날이 다르면 수익률을 바로 견줄 수 없다)."""
+    slow_rows = [r for r in rows if not r["fast"] and r["start"] and r["start"] <= today.isoformat() and (r["started"] or not r["ok"])]
+    out = []
+    for start in sorted({r["start"] for r in slow_rows}):
+        mine = [r for r in slow_rows if r["start"] == start]
+        charts = "".join(f'<div><h3>{escape(r["name"])}</h3>{_chart(curves[r["key"]], r["against"])}</div>' for r in mine if r["trades"] and len(curves.get(r["key"]) or []) >= MIN_POINTS)
+        table = _daily(mine, daily, today)
+        n = (today - date.fromisoformat(start)).days + 1
+        out.append(f'<section><h2>{_day(start)}에 시작 <span>{n:,}일째</span></h2>{_score(mine)}<div class="two">{charts}{table}</div></section>')
+    return "".join(out)
+
+
+def _fast(rows: list[dict]) -> str:
+    rows = [r for r in rows if r["fast"] and r["started"]]
     if not rows:
         return ""
-    out = []
-    for r in rows:
-        about = f"<p>{escape(ABOUT[r['key']])}</p>" if r["key"] in ABOUT else ""
-        if not r["started"]:
-            side = f"<small>{_day(r['start'])} 시작</small>" if r["start"] else ""
-        else:
-            side = f'<small>쉬는 동안 {escape(r["against"])}보다 <b>{_pct(r["diff"], "%p")}</b></small>' if r["diff"] is not None else ""
-        out.append(f'<li><div><h3>{escape(r["name"])}</h3>{about}</div>{side}</li>')
-    return ('<section><h2>아직 사지 않고 기다리는 전략</h2><p class="sub">정해 둔 신호가 나오면 그때 사요. 쉬는 것도 규칙이에요.</p>'
-            f'<ul class="list wait">{"".join(out)}</ul></section>')
+    body = [f'<tr>{_name(r)}{_rate_td(r["ret"], "big")}<td>{r["trades"]:,}번</td><td>{"–" if r["each"] is None else _pct2(r["each"])}</td><td>{escape(JUDGE_NOTE.get(r["key"], "–"))}</td></tr>' for r in rows]
+    return f'<section><h2>몇 초 만에 사고파는 전략</h2>{_table(["이름", "수익률", "거래", "한 번에 평균", "판정"], body, "초 단위 전략 성적", "score fast")}</section>'
+
+
+def _market(m: dict) -> str:
+    if not m["rows"]:
+        return ""
+    body = [f'<tr><th scope="row">{escape(r["name"])}</th><td class="big">{r["now"]}</td><td>{escape(r["line"])}</td><td><em class="{"yes" if r["ok"] else "no"}">{"맞음" if r["ok"] else "아직"}</em></td><td>#{r["key"][1:]}</td></tr>' for r in m["rows"]]
+    when = f' <span>{_md(m["as_of"])} 마감 기준</span>' if m["as_of"] else ""
+    return f'<section><h2>지금 시장 숫자와 사는 기준{when}</h2>{_table(["보는 숫자", "지금", "사는 기준", "지금은", "전략"], body, "시장 숫자와 사는 기준", "market")}</section>'
 
 
 def _tiles(rows: list[dict], today: date) -> str:
     on = [r for r in rows if not r["control"] and r["started"]]
     starts = [r["start"] for r in on if r["start"]]
     days = (today - date.fromisoformat(min(starts))).days + 1 if starts else 0
+    good = sum(p[3] != "fail" for p in PAST)
     cells = [("지금 돌아가는 전략", f"{len(on)}개"), ("기록한 날", f"{days:,}일째" if days > 0 else "곧 시작"),
-             ("가짜로 사고판 횟수", f"{sum(r['trades'] or 0 for r in on):,}번"), ("지금까지의 시도", f"{TRIES}번")]
+             ("가짜로 사고판 횟수", f"{sum(r['trades'] or 0 for r in on):,}번"), ("지난 시험에서 통과", f"{good} / {len(PAST)}개"), ("지금까지의 시도", f"{TRIES}번")]
     return '<dl class="tiles">' + "".join(f"<div><dt>{a}</dt><dd>{b}</dd></div>" for a, b in cells) + "</dl>"
 
 
 def _past() -> str:
     count = {v: sum(p[3] == v for p in PAST) for v in VERDICT}
-    cells = "".join(f'<li class="{v}" title="#{n} {escape(name)}: {VERDICT[v]}">{n}</li>' for n, name, _, v in PAST)
-    legend = "".join(f'<span><i class="{v}"></i>{VERDICT[v]} {count[v]}개</span>' for v in VERDICT)
 
-    def table(kinds: tuple[str, ...]) -> str:
-        return '<ul class="list">' + "".join(f'<li><div><h3>#{n} {escape(name)}</h3><p>{escape(text)}</p></div><em class="{v}">{VERDICT[v]}</em></li>'
-                                              for want in kinds for n, name, text, v in PAST if v == want) + "</ul>"
+    def pct(v) -> str:
+        return _NIL if v is None else f"<td>{escape(v)}</td>" if isinstance(v, str) else f'<td class="{_dir(v / 100)}">{_pct(v / 100)}</td>'
 
-    return (f'<section><h2>과거 자료로 시험한 방법 {len(PAST)}개</h2><p class="sub">잘 안 된 것도 빼지 않고 적어요. 칸 하나가 방법 하나예요.</p>'
-            f'<ol class="cells">{cells}</ol><p class="legend">{legend}</p>{table(("pass", "weak"))}'
-            f'<details><summary>탈락한 {count["fail"]}개도 보기</summary>{table(("fail",))}</details></section>')
+    def row(n: int, name: str, text: str, verdict: str) -> str:
+        when, ret, against, theirs, mdd, their_mdd = NUMBERS[n]
+        low = _NIL if mdd is None else f'<td>{_pct(mdd / 100)}{"" if their_mdd is None else f" <small>/ {_pct(their_mdd / 100)}</small>"}</td>'
+        vs = _NIL if theirs is None else f'<td>{_pct(theirs / 100)}<small>{escape(against)}</small></td>'
+        return f'<tr><th scope="row">#{n} {escape(name)}<small>{escape(text)}</small></th><td><em class="{verdict}">{VERDICT[verdict]}</em></td>{pct(ret)}{vs}{low}<td>{when}</td></tr>'
 
-
-def _ipo(ipo: dict, today: date) -> str:
-    top = max(v for _, v in IPO_YEARS)
-    bars = "".join(f'<li><span>{y}</span><div><i style="width:{v / top * 100:.0f}%"></i><b>{v}만 원</b></div></li>' for y, v in IPO_YEARS)
-    if ipo["done"]:
-        now = f"앞으로의 기록에서는 지금까지 {ipo['done']}개가 상장했고, 그중 {ipo['loss']}개가 공모가보다 낮게 시작했어요."
-    else:
-        now = "2026년 12월 28일부터 청약하는 공모주로 같은 규칙을 다시 확인하고 있어요. 아직 상장한 것은 없어요."
-    return (f'<section><h2>유일하게 뚜렷이 통과한 방법: 공모주 첫날 팔기</h2><p class="sub">한 사람이 매번 가장 적은 수량만 청약하고, 상장한 날 아침에 모두 팔았다면 번 돈 (과거 계산, 비용 뺌)</p>'
-            f'<div class="side"><ul class="bars">{bars}</ul><p>받을 수 있는 주식이 사람마다 정해져 있어 돈을 더 넣어도 이익은 커지지 않아요. 공모주 일곱 개 중 하나쯤은 첫날 손해였고, 제도가 바뀌면 달라질 수 있어요.<br><br>{now}</p></div></section>')
+    order = [p for v in VERDICT for p in PAST if p[3] == v]
+    note = ("합격·탈락을 가른 기간의 숫자이고, 비용을 뺀 거예요. 수익이 비교 대상보다 높아도 미리 적어 둔 다른 기준에서 떨어진 것이 있어요. "
+            "#15는 세 가지 중 가장 나은 실적 공시, #35는 두 가지 중 나은 코스닥150의 숫자예요.")
+    return (f'<section><h2>과거 자료로 시험한 방법 {len(PAST)}개 <span>통과 {count["pass"]} · 겨우 통과 {count["weak"]} · 탈락 {count["fail"]}</span></h2>'
+            f'{_table(["방법", "판정", "1년 평균", "비교 대상", "가장 크게 떨어졌을 때 <small>/ 비교 대상</small>", "기간"], [row(*p) for p in order], "지난 시험 결과", "past")}<p class="sub">{note}</p></section>')
 
 
-def _plan(today: date) -> str:
-    rows = [(d, text) for d, text in plan() if date.fromisoformat(d) >= today]
-    if not rows:
-        return ""
-    return '<section><h2>앞으로의 일정</h2><ol class="plan">' + "".join(
-        f'<li><time datetime="{d}">{_day(d)}</time><span>{escape(text)}</span></li>' for d, text in rows) + "</ol></section>"
+def _ipo(ipo: dict) -> str:
+    body = [f'<tr><th scope="row">{y}</th><td>+{a}만 원</td><td>+{b}만 원</td></tr>' for y, a, b in IPO_YEARS]
+    now = (f"앞으로의 기록: 지금까지 {ipo['done']}개가 상장했고, 그중 {ipo['loss']}개가 공모가보다 낮게 시작했어요." if ipo["done"]
+           else "앞으로의 기록은 2026년 12월 28일부터 청약하는 공모주로 시작해요.")
+    return (f'<section><h2>#39 공모주 첫날 팔기 <span>한 사람이 번 돈, 비용 뺀 과거 계산</span></h2>'
+            f'{_table(["해", "모두 청약", "고른 것만"], body, "공모주로 번 돈", "ipo")}<p class="sub">매번 가장 적은 수량만 청약하고 상장한 날 아침에 모두 판 경우예요. {now}</p></section>')
 
 
-def _pairs(title: str, rows: list[tuple[str, str]], kind: str) -> str:
-    return f'<section><h2>{title}</h2><{kind} class="pairs">' + "".join(f"<li><h3>{escape(a)}</h3><p>{escape(b)}</p></li>" for a, b in rows) + f"</{kind}></section>"
-
-
-def render(rows: list[dict], updated: float | None, now: float, curves: dict[str, list] | None = None, ipo: dict | None = None) -> str:
-    curves, today = curves or {}, _today(now)
-    mine = [r for r in rows if not r["control"]]
-    on = [r for r in mine if not r["ok"] or (r["started"] and r["trades"])]
-    wait = [r for r in mine if r["ok"] and not (r["started"] and r["trades"])]
-    controls = [r for r in rows if r["control"] and r["ok"] and r["started"]]
+def render(rows: list[dict], updated: float | None, now: float, curves: dict[str, list] | None = None, ipo: dict | None = None,
+           daily: dict | None = None, market: dict | None = None, public: bool = False) -> str:
+    """public=True 는 깃허브 공개 주소용: 서버에만 있는 기록이 빠졌다는 말과 자료 내려받기가 붙는다."""
+    today = _today(now)
     when = f"{_kst(updated)} 기준" if updated else "첫 계산을 기다리는 중"
     if updated and now - updated > STALE:
         when += " · 기록이 잠시 멈춰 있어요"
+    groups = _groups(rows, daily or {}, curves or {}, today)
+    wait = [r for r in rows if not r["control"] and not r["fast"] and r["ok"] and not r["started"] and r["start"]]
+    soon = "".join(f'<p class="sub"><b>{escape(r["name"])}</b>: {_day(r["start"])} 시작. {escape(ABOUT.get(r["key"], ""))}</p>' for r in wait)
+    parts = [groups or '<p class="sub">아직 기록이 쌓이지 않았어요.</p>', _fast(rows)]
+    if soon:
+        parts.append(f'<section><h2>곧 시작하는 전략</h2>{soon}</section>')
+    parts += [_market(market or {"rows": [], "as_of": None}), _ipo(ipo or public_ipo(None)), _past()]
+    if public:
+        foot = (f'<p>자료 내려받기: <a href="daily.csv">날짜별 수익률 (CSV)</a> · 규칙과 자세한 결과: <a href="{REPO}">깃허브 저장소</a></p>'
+                "<p>누구나 받을 수 있는 시세로 한 시간마다 다시 계산해요. 정식 기록은 따로 쌓고 있어서 숫자가 조금 다를 수 있어요. 몇 초 만에 사고파는 #17·#18, 뉴스 #16, 사람 판단이 들어가는 #33은 여기에 나오지 않아요.</p>")
+    else:
+        foot = f'<p>10분마다 새로 계산해요. 규칙과 자세한 결과: <a href="{REPO}">깃허브 저장소</a></p>'
+    return (_HTML.replace("{{icon}}", "icon.png" if public else "/icons/icon-192.png").replace("{{when}}", when).replace("{{tiles}}", _tiles(rows, today))
+            .replace("{{foot}}", foot).replace("{{body}}", "".join(parts)))
 
-    def cards(xs: list[dict]) -> str:  # 그래프가 있는 것을 앞에
-        return '<ul class="cards">' + "".join(_card(r, curves.get(r["key"]) or [], today) for r in sorted(xs, key=lambda r: len(curves.get(r["key"]) or []) < MIN_POINTS)) + "</ul>"
 
-    parts = []
-    slow_on, fast_on = [r for r in on if not r["fast"]], [r for r in on if r["fast"]]
-    if slow_on:
-        parts.append(f'<section><h2>하루나 한 주에 한 번 정하는 전략</h2><p class="sub">보라색이 전략, 회색이 비교 기준이에요. 보라색이 위에 있으면 앞서는 거예요.</p>{cards(slow_on)}</section>')
-    if fast_on:
-        parts.append(f'<section><h2>몇 초 만에 사고파는 전략</h2><p class="sub">비교 기준 없이, 한 번 거래할 때 평균으로 얼마가 남는지로 판정해요.</p>{cards(fast_on)}</section>')
-    if not on:
-        parts.append("<p class=\"after\">아직 사고판 전략이 없어요.</p>")
-    parts.append(_waiting(wait))
-    if controls:
-        parts.append('<section><h2>비교 기준</h2><p class="sub">아무것도 안 하고 그냥 들고 있었다면</p><ul class="list slim">' + "".join(
-            f'<li><div><h3>{escape(r["name"])}</h3><small>{_day(r["start"])} 시작</small></div><strong class="{_dir(r["ret"])}">{_pct(r["ret"])}</strong></li>'
-            for r in controls) + "</ul></section>")
-    parts += [_ipo(ipo or public_ipo(None), today), _past(), _pairs("여기까지 오면서 배운 것", LESSONS, "ul"), _pairs("이렇게 시험해요", STEPS, "ol"), _plan(today)]
-    return (_HTML.replace("{{lead}}", _lead(rows)).replace("{{when}}", when).replace("{{tiles}}", _tiles(rows, today)).replace("{{body}}", "".join(parts)))
+def build(scalp: dict, slow_data: dict | None, ipo: dict | None, now: float, public: bool = False, hide: frozenset = frozenset()) -> str:
+    """계산해 둔 자료에서 골라 담아 화면 하나를 만든다."""
+    items = (slow_data or {}).get("items") or {}
+    rows = [r for r in public_rows(scoreboard(scalp, slow_data)) if r["key"] not in hide]
+    curves = {r["key"]: public_curve(r, scalp, items) for r in rows}
+    return render(rows, (slow_data or {}).get("updated"), now, curves, public_ipo(ipo), public_daily(rows, items), public_market(items), public)
 
 
 def page(store: Store, now: float | None = None) -> tuple[bytes, bytes]:
@@ -300,11 +384,9 @@ def page(store: Store, now: float | None = None) -> tuple[bytes, bytes]:
         if _PAGE["body"] is not None and 0 <= now - _PAGE["at"] < _PAGE["ttl"]:
             return _PAGE["body"]
         scalp = {p.key: _scalp(store, p, OFFICIAL_SOURCE) for p in ((FORMAL, ALWAYS, EXTREME) if EXTREME_ON else (FORMAL, ALWAYS))}
-        slow = read_json(SLOW_PATH)
-        rows, items = public_rows(scoreboard(scalp, slow)), (slow or {}).get("items") or {}
-        curves = {r["key"]: public_curve(r, scalp, items) for r in rows}
-        body = render(rows, (slow or {}).get("updated"), now, curves, public_ipo(read_json(IPO_PATH))).encode("utf-8")
-        _PAGE.update(at=now, ttl=EVERY if slow else EVERY_EMPTY, body=(body, gzip.compress(body, 6)))
+        data = read_json(SLOW_PATH)
+        body = build(scalp, data, read_json(IPO_PATH), now).encode("utf-8")
+        _PAGE.update(at=now, ttl=EVERY if data else EVERY_EMPTY, body=(body, gzip.compress(body, 6)))
         return _PAGE["body"]
     finally:
         _LOCK.release()
@@ -315,44 +397,69 @@ _HTML = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<title>가짜 돈으로 하는 투자 시험</title>
-<meta property="og:title" content="가짜 돈으로 하는 투자 시험">
-<meta property="og:description" content="규칙을 먼저 정해 두고 가짜 돈으로 시험하는 성적표입니다. 투자 권유가 아닙니다.">
-<link rel="icon" href="/icons/icon-192.png">
+<title>자동매매 모의 투자 기록</title>
+<meta property="og:title" content="자동매매 모의 투자 기록">
+<meta property="og:description" content="규칙을 먼저 정해 두고 가짜 돈으로 시험하는 기록입니다. 투자 권유가 아닙니다.">
+<link rel="icon" href="{{icon}}">
 <style>
-:root{--page:#f6f6f3;--surface:#fcfcfb;--soft:#efeeea;--ink:#0b0b0b;--ink-2:#52514e;--ink-3:#6f6e69;--hair:#e1e0d9;--axis:#b5b4aa;--up:#c92f2e;--down:#1f68c0;--me:#6250d6;--me-soft:#dedaf6;--vs:#8a8983;--ok:#0a7a0a;--on-ok:#fff}
-@media (prefers-color-scheme:dark){:root{--page:#0d0d0d;--surface:#1a1a19;--soft:#262624;--ink:#f0efec;--ink-2:#c3c2b7;--ink-3:#9c9b93;--hair:#2c2c2a;--axis:#55544f;--up:#ef6b6a;--down:#5598e7;--me:#9085e9;--me-soft:#35315a;--vs:#8f8e86;--ok:#4cc04c;--on-ok:#0d0d0d}}
+:root{--page:#f6f6f3;--surface:#fcfcfb;--soft:#f0efeb;--ink:#0b0b0b;--ink-2:#52514e;--ink-3:#6f6e69;--hair:#e1e0d9;--axis:#b5b4aa;--up:#c92f2e;--down:#1f68c0;--me:#6250d6;--me-soft:#efedfb;--vs:#8a8983;--ok:#0a7a0a}
+@media (prefers-color-scheme:dark){:root{--page:#0d0d0d;--surface:#1a1a19;--soft:#232321;--ink:#f0efec;--ink-2:#c3c2b7;--ink-3:#9c9b93;--hair:#2c2c2a;--axis:#55544f;--up:#ef6b6a;--down:#5598e7;--me:#9085e9;--me-soft:#262338;--vs:#8f8e86;--ok:#4cc04c}}
 *{box-sizing:border-box;margin:0}
-body{background:var(--page);color:var(--ink);font:15px/1.6 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
-main{max-width:1040px;margin:0 auto;padding:40px 20px 64px}
-h1{font-size:28px;line-height:1.3;letter-spacing:-.02em;text-wrap:balance}
-.lead{margin-top:8px;font-size:17px;color:var(--ink-2);max-width:60ch}
-.when{margin-top:4px;font-size:13px;color:var(--ink-3)}
-.warn{margin-top:20px;padding:12px 16px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);color:var(--ink-2);font-size:14px}
-.warn b{color:var(--ink)}
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:20px 24px;margin-top:28px}
+body{background:var(--page);color:var(--ink);font:15px/1.55 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:0 auto;padding:32px 20px 56px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 20px}
+h1{font-size:24px;line-height:1.35;letter-spacing:-.02em}
+.when,.warn,.sub,footer{color:var(--ink-3);font-size:13px}
+.warn b,.sub b{color:var(--ink-2)}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px 20px;margin-top:20px;padding:14px 18px;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}
 dt{font-size:13px;color:var(--ink-3)}
-dd{margin:0;font-size:24px;font-weight:650;line-height:1.35;letter-spacing:-.01em}
-section{margin-top:48px}
-h2{font-size:20px;line-height:1.4;letter-spacing:-.01em;text-wrap:balance}
-.sub{margin-top:2px;color:var(--ink-3);font-size:14px;max-width:70ch;text-wrap:pretty}
-h3{font-size:16px;line-height:1.45}
-ul,ol{list-style:none;padding:0}
+dd{margin:0;font-size:21px;font-weight:650;line-height:1.4;letter-spacing:-.01em}
+section{margin-top:36px}
+h2{font-size:18px;line-height:1.4;letter-spacing:-.01em}
+h2 span{margin-left:6px;font-size:13px;font-weight:400;letter-spacing:0;color:var(--ink-3)}
+h3{font-size:14px;line-height:1.5;margin-bottom:6px}
+.sub{margin-top:8px;max-width:86ch;text-wrap:pretty}
+.scroll{margin-top:10px;overflow-x:auto;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}
+.scroll:focus-visible{outline:2px solid var(--me);outline-offset:2px}
+h3+.scroll{margin-top:0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:9px 14px;text-align:right;vertical-align:middle;white-space:nowrap}
+thead th{padding-block:7px;font-size:12px;font-weight:500;color:var(--ink-3);border-bottom:1px solid var(--hair)}
+tbody tr+tr>*{border-top:1px solid var(--hair)}
+th:first-child{text-align:left}
+tbody th{font-weight:600}
+th small,td small{font-weight:400;font-size:12px;color:var(--ink-3)}
+.score tbody th,.past tbody th{white-space:normal;min-width:220px}
+.score th small,.past th small,.past td small{display:block;line-height:1.45}
+.past td:nth-child(5) small,thead small{display:inline}
+.big{font-size:16px;font-weight:650}
+.ctl{background:var(--soft)}.ctl th{font-weight:500;color:var(--ink-2)}
+.none{text-align:left;color:var(--ink-3)}
 .up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--ink-3)}
-strong{flex:none;font-size:20px;line-height:1.3;white-space:nowrap}
-small{color:var(--ink-3);font-size:13px}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:16px;margin-top:16px}
-.cards>li{display:flex;flex-direction:column;gap:14px;min-width:0;padding:18px;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}
-.cards header{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
-header p,.list p{color:var(--ink-2);font-size:14px}
-.note{padding:14px 16px;border-radius:8px;background:var(--soft);color:var(--ink-2);font-size:14px}
+.barcell{width:150px;padding-inline:0}
+.barcell div{position:relative;width:150px;height:14px;background:linear-gradient(var(--axis),var(--axis)) 50% 0/1px 100% no-repeat}
+.barcell i{position:absolute;top:2px;height:10px;min-width:1px;border-radius:2px;background:var(--me)}
+.ctl .barcell i{background:var(--vs)}
+.daily th,.daily td{padding-block:6px}
+.daily .mine{background:var(--me-soft);font-weight:600}
+.daily tbody th{font-weight:500}
+.market td:nth-child(3),.market th:nth-child(3){text-align:left}
+.market td:nth-child(n+4),.market th:nth-child(n+4){text-align:center}
+.market tbody th{white-space:normal;min-width:150px;font-weight:500}
+.past td:nth-child(2),.past th:nth-child(2){text-align:center}
+.scroll:has(.ipo){max-width:460px}
+em{font-style:normal;font-size:13px;font-weight:600;color:var(--ink-3)}
+em.pass,em.weak,em.yes{color:var(--ok)}em.weak{font-weight:500}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:20px 24px;margin-top:16px}
+.two>div{min-width:0}
+figure{padding:14px 16px 12px;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}
 figcaption{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:13px;color:var(--ink-2)}
 figcaption b{color:var(--ink);font-weight:650}
 figcaption i{display:inline-block;width:14px;height:3px;margin-right:6px;border-radius:2px;vertical-align:middle}
 i.me{background:var(--me)}i.vs{background:var(--vs)}
-.plot{display:flex;height:132px;margin-top:10px}
+.plot{display:flex;height:216px;margin-top:12px}
 .ticks{position:relative;flex:none;width:40px}
-.ticks span{position:absolute;right:8px;white-space:nowrap;transform:translateY(-50%);font-size:12px;line-height:1;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;right:8px;white-space:nowrap;transform:translateY(-50%);font-size:12px;line-height:1;color:var(--ink-3)}
 .area{position:relative;flex:1;min-width:0;margin-right:6px}
 svg{display:block;width:100%;height:100%;overflow:visible}
 svg path{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
@@ -361,57 +468,37 @@ svg .vs{stroke:var(--vs);stroke-width:1.5}svg .me{stroke:var(--me);stroke-width:
 .tips rect{fill:transparent}
 .area i{position:absolute;left:100%;width:12px;height:12px;margin:-6px 0 0 -6px;border:2px solid var(--surface);border-radius:50%;pointer-events:none}
 .days{display:flex;justify-content:space-between;margin:6px 0 0 40px;font-size:12px;color:var(--ink-3)}
-.facts{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:auto;color:var(--ink-2);font-size:13px}
-.facts b{color:var(--ink)}
-.until{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-3);white-space:nowrap}
-.bar{flex:1;height:6px;border-radius:3px;background:var(--me-soft);overflow:hidden}
-.bar i{display:block;height:100%;min-width:2px;background:var(--me)}
-.list{margin-top:14px;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}
-.list li{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;padding:14px 16px}
-.list li+li{border-top:1px solid var(--hair)}
-.list li>div{min-width:0}.list li>small{flex:none}
-.list strong{font-size:17px}
-.wait small{max-width:46%;text-align:right;color:var(--ink-2)}.wait b{white-space:nowrap;color:var(--ink)}
-.slim li{align-items:center;padding:9px 16px}.slim div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}.slim h3{font-size:15px;font-weight:500}
-em{flex:none;font-style:normal;font-size:13px;font-weight:650;color:var(--ink-3)}
-em.pass{color:var(--ok)}em.weak{color:var(--ink-2)}
-.cells{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
-.cells li{width:34px;height:34px;border-radius:7px;display:grid;place-items:center;font-size:13px;font-variant-numeric:tabular-nums}
-.cells .fail{background:var(--soft);color:var(--ink-3)}
-.cells .weak{box-shadow:inset 0 0 0 2px var(--ok);color:var(--ink)}
-.cells .pass{background:var(--ok);color:var(--on-ok);font-weight:650}
-.legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:13px;color:var(--ink-2)}
-.legend i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px}
-.legend .pass{background:var(--ok)}.legend .weak{box-shadow:inset 0 0 0 2px var(--ok)}.legend .fail{background:var(--axis)}
-details{margin-top:12px}
-summary{display:list-item;list-style-position:inside;width:fit-content;padding:8px 2px;color:var(--ink-2);font-size:14px;font-weight:650;cursor:pointer}
-summary:focus-visible{outline:2px solid var(--me);outline-offset:2px;border-radius:4px}
-.side{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px 40px;margin-top:16px}
-.side p{color:var(--ink-2);font-size:14px;max-width:60ch}
-.bars li{display:grid;grid-template-columns:104px 1fr;align-items:center;gap:12px;padding:5px 0;font-size:14px;color:var(--ink-2)}
-.bars div{display:flex;align-items:center;gap:8px;padding-right:72px}
-.bars i{flex:none;height:18px;border-radius:0 4px 4px 0;background:var(--me)}
-.bars b{flex:none;margin-right:-72px;color:var(--ink);font-weight:650}
-.after{margin-top:24px;color:var(--ink-2);font-size:14px;max-width:70ch}
-.pairs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:20px 40px;margin-top:16px}
-.pairs p{color:var(--ink-2);font-size:14px;max-width:60ch}
-ol.pairs{counter-reset:n}
-ol.pairs h3::before{counter-increment:n;content:counter(n) ". "}
-.plan{margin-top:14px}
-.plan li{display:grid;grid-template-columns:150px 1fr;gap:4px 16px;padding:10px 0;border-top:1px solid var(--hair)}
-.plan li:last-child{border-bottom:1px solid var(--hair)}
-time{color:var(--ink-3);font-variant-numeric:tabular-nums}
-footer{margin-top:48px;color:var(--ink-3);font-size:13px}
-footer p+p{margin-top:6px}
-@media (max-width:640px){main{padding:28px 16px 48px}h1{font-size:24px}.lead{font-size:16px}.tiles{grid-template-columns:1fr 1fr}dd{font-size:21px}section{margin-top:40px}.cards>li{padding:16px}.plan li{grid-template-columns:1fr}.bars li{grid-template-columns:92px 1fr}.wait li{flex-direction:column;gap:4px}.wait small{max-width:none;text-align:left}}
+summary{display:list-item;list-style-position:inside;width:fit-content;padding:8px 2px;color:var(--ink-2);font-size:13px;font-weight:600;cursor:pointer}
+summary:focus-visible,a:focus-visible{outline:2px solid var(--me);outline-offset:2px;border-radius:4px}
+details .scroll{margin-top:0}
+a{color:var(--me);text-underline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+footer{margin-top:40px}
+footer p+p{margin-top:4px}
+@media (max-width:640px){
+main{padding:22px 14px 44px}h1{font-size:21px}.tiles{grid-template-columns:1fr 1fr;padding:12px 14px}dd{font-size:18px}section{margin-top:30px}.plot{height:180px}
+th,td{padding:8px}
+.score,.past,.market,.score tbody,.past tbody,.market tbody{display:block}
+.score thead,.past thead,.market thead,.barcell,.nil{display:none}
+.score tr,.past tr,.market tr{display:grid;gap:4px 10px;padding:10px 12px}
+.score tr+tr,.past tr+tr,.market tr+tr{border-top:1px solid var(--hair)}
+.score tr>*,.past tr>*,.market tr>*{padding:0;border:0!important;min-width:0!important;text-align:left;white-space:normal;font-size:13px;line-height:1.45}
+.score tbody th,.past tbody th,.market tbody th{font-size:14px}
+.score tr{grid-template-columns:1fr 1.4fr .5fr 1.1fr}.score td:nth-child(7),.past td:nth-child(6){white-space:nowrap}.score tbody th{grid-column:1/4}
+.score .big,.market .big{text-align:right;font-size:16px}
+.past tr{grid-template-columns:.8fr 1.15fr 1.15fr 1fr}.past tbody th{grid-column:1/4}.past td:nth-child(2){text-align:right}
+.score td:nth-child(n+4)::before,.past td:nth-child(n+3)::before,.fast td:nth-child(3)::before{display:block;font-size:11px;font-weight:400;color:var(--ink-3)}
+.score td:nth-child(4)::before{content:"비교 기준보다"}.score td:nth-child(5)::before{content:"최대 하락"}.score td:nth-child(6)::before{content:"거래"}.score td:nth-child(7)::before{content:"판정하는 날"}
+.score .ctl{gap:0 10px}.score .ctl td:nth-child(5){grid-column:1/-1;font-size:12px;color:var(--ink-2)}.score .ctl td:nth-child(5)::before{display:inline;margin-right:4px}
+.fast td:nth-child(3)::before{content:"거래"}.fast td:nth-child(4)::before{content:"한 번에 평균"}.fast td:nth-child(5)::before{content:"판정"}.fast td:nth-child(5){grid-column:3/5}
+.past td:nth-child(3)::before{content:"1년 평균"}.past td:nth-child(4)::before{content:"비교 대상"}.past td:nth-child(5)::before{content:"최대 하락 / 비교"}.past td:nth-child(6)::before{content:"기간"}
+.market tr{grid-template-columns:1fr auto 34px}.market tbody th{grid-column:1/2}.market .big{grid-column:2/4}.market td:nth-child(3)::before{content:"사는 기준 ";color:var(--ink-3)}.market td:nth-child(5){text-align:right}
+}
 </style></head><body><main>
-<h1>가짜 돈으로 하는 투자 시험</h1>
-<p class="lead">{{lead}}</p>
-<p class="when">{{when}}</p>
-<p class="warn"><b>실제 돈은 쓰지 않아요.</b> 규칙을 먼저 정해 두고 맞는지 지켜보는 연습이고, <b>투자 권유가 아닙니다.</b> 기간이 짧아서 지금 성적은 운일 수 있어요.</p>
+<div class="top"><h1>자동매매 모의 투자 기록</h1><p class="when">{{when}}</p></div>
+<p class="warn"><b>실제 돈은 쓰지 않아요.</b> 가짜 돈으로 하는 시험이고 <b>투자 권유가 아닙니다.</b> 수익률은 비용을 뺀 거예요.</p>
 {{tiles}}
 {{body}}
-<footer><p>시작한 날이 달라서 전략끼리 수익률을 바로 비교하면 안 돼요. 각 전략은 옆에 적힌 비교 기준과 견주어 보세요.</p>
-<p>수수료와 사고팔 때 생기는 손해를 뺀 숫자예요. 10분마다 새로 계산합니다.</p></footer>
+<footer>{{foot}}</footer>
 </main></body></html>
 """

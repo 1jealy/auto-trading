@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import gzip
 import re
-from datetime import date
 from pathlib import Path
 
 import pytest
 
 from autotrade.paper import share, slow, view
-from autotrade.paper.share_text import PAST, TRIES
+from autotrade.paper.share_text import JUDGE, NUMBERS, PAST, SHORT, TRIES
 from autotrade.paper.store import Store, write_json
 from test_crypto_server import get, public_server, remote_server  # noqa: F401
 
@@ -46,12 +45,11 @@ def test_page_shows_only_chosen_fields(data):
     html = plain.decode()
     assert gzip.decompress(packed) == plain
     assert not [s for s in (*SECRET, "/home/ubuntu", "10,340,000") if s in html]
-    assert "+3.4%" in html and "−1.2%" in html and "비트코인 그냥 보유보다 <b>+4.6%p</b>" in html and "거래 3번" in html
+    assert "+3.4%" in html and "−1.2%" in html and ">+4.6%p</td>" in html and "<td>3번</td>" in html
     assert "&lt;b&gt;코인" in html and "<b>코인" not in html
     assert "4개가 상장했고, 그중 1개가" in html and "777" not in html
     assert "2027년 1월 4일 시작" in html and "자료를 받지 못했어요" in html and "투자 권유가 아닙니다" in html
     assert "<script" not in html and "<form" not in html and "<button" not in html and "{{" not in html
-    assert "비교할 수 있는 전략 1개 중 1개가" in html
 
 
 def test_real_company_names_never_appear(data):
@@ -82,22 +80,41 @@ def test_curve_is_rates_on_shared_days_only():
     assert [round(p[1], 4) for p in share.public_curve(_row("s17", None), fast, {})] == [-0.01, -0.02]
 
 
-def test_judgement_curve_and_hidden_strategy_are_never_drawn(data, tmp_path):
+def test_judgement_and_hidden_strategy_show_no_daily_values(data, tmp_path):
     items = {k: {"name": k, "curve": CURVE} for k in ("s31", "s33", "s36")}
     assert share.public_curve(_row("s31", "s33"), {}, items) and not share.public_curve(_row("s33", "s31"), {}, items) and not share.public_curve(_row("s36", "s31"), {}, items)
+    assert set(share.public_daily([_row(k) for k in items], items)) == {"s31"}
     write_json(tmp_path / "slow.json", {"updated": 1_798_200_000.0, "items": {k: {**_item(k, "#" + k, controls=["c_btc2"]), "curve": CURVE} for k in items}
                                         | {"c_btc2": {**_item("c_btc2", "비트코인 그냥 보유", kind="control"), "curve": CURVE}}})
     html = share.page(data, now=1_798_200_100.0)[0].decode()
-    assert html.count("<figure>") == 1 and "그래프는 보여 주지 않아요" in html and "#s36" not in html
-    assert html.count("가장 크게 떨어졌을 때") == 1  # 사람 판단이 섞인 것은 최대 하락도 안 보인다
+    assert html.count("<figure>") == 1 and "판정하는 날 보여 줘요" in html and "#s36" not in html
+    head = html[html.index('class="daily"'):].split("</thead>")[0]
+    assert "#s31" in head and "비트코인" in head and "#s33" not in head
+    assert html[html.index('scope="row">#s33'):].split("</tr>")[0].count('class="nil"') == 1  # 사람 판단이 섞인 것은 최대 하락도 안 보인다
 
 
-def test_idle_strategies_are_one_line_without_chart(data, tmp_path):
+def test_same_start_day_shares_one_table_and_idle_strategies_have_no_chart(data, tmp_path):
     write_json(tmp_path / "slow.json", {"updated": 1_798_200_000.0, "items": {
         "s29": {**_item("s29", "#29 바닥", ret=0.0, controls=["c_btc2"], trades=0), "curve": [[d, 1e7] for d, _ in CURVE]},
-        "c_btc2": {**_item("c_btc2", "비트코인 그냥 보유", kind="control", ret=0.02), "curve": CURVE}}})
+        "s13": {**_item("s13", "#13 과열", ret=0.02, controls=["c_btc"]), "start": "2026-11-15", "curve": CURVE},
+        "c_btc": {**_item("c_btc", "비트코인 그냥 보유", kind="control", ret=0.02), "start": "2026-11-15", "curve": CURVE},
+        "c_btc2": {**_item("c_btc2", "비트코인 그냥 보유 (12-23부터)", kind="control", ret=0.02), "curve": CURVE}}})
     html = share.page(data, now=1_798_200_100.0)[0].decode()
-    assert "<figure>" not in html and "아직 사지 않고 기다리는 전략" in html and "쉬는 동안 비트코인 그냥 보유보다 <b>−2.0%p</b>" in html
+    first, second = html.index("2026년 11월 15일에 시작"), html.index("2026년 12월 23일에 시작")
+    assert first < html.index("#13 과열") < second < html.index("#29 바닥") and html.count("<figure>") == 1
+    assert "−2.0%p" in html[second:] and "#29</th>" not in html  # 아직 안 산 전략은 날짜별 표에서 뺀다(늘 0)
+
+
+def test_market_numbers_say_whether_the_rule_is_met_but_not_what_is_held():
+    items = {"s13": {"explain": {"date": "2026-12-25", "holding": True, "close": 110.0, "ma": 100.0, "funding": 0.0004, "kimchi": 0.01, "k_buy": 0.02}},
+             "s32": {"explain": {"date": "2026-12-25", "holding": False, "close": 101.0, "ma": 100.0}},
+             "s29": {"explain": {"funding": 0.0004, "line": None}}, "s30": {"error": "비밀오류"},
+             "s34": {"explain": {"premium": 0.004, "low": 0.005, "gap_line": 0.003}},
+             "s31": {"explain": {"btc_in": False, "rows": [{"ticker": "KRW-비밀", "close": 200.0, "ma": 100.0, "hold": True}]}}}
+    m = share.public_market(items)
+    assert [(r["key"], r["ok"]) for r in m["rows"]] == [("s13", True), ("s32", False), ("s13", False), ("s13", True), ("s34", False), ("s31", False)]
+    assert m["as_of"] == "2026-12-25" and set(m["rows"][0]) == {"name", "key", "now", "line", "ok"} and "비밀" not in str(m) and "hold" not in str(m)
+    assert share.public_market({}) == {"rows": [], "as_of": None}
 
 
 def test_chart_scale_keeps_start_line_and_does_not_exaggerate():
@@ -106,6 +123,18 @@ def test_chart_scale_keeps_start_line_and_does_not_exaggerate():
     for v in ([-0.34, 0.03], [0.0, 0.055], [3.2, -0.5]):
         lo, hi, ticks = share._scale(v)
         assert lo < min(v) and hi > max(v) and 2 <= len(ticks) <= 5 and any(abs(t) < 1e-9 for t in ticks)
+
+
+def test_numbers_of_past_tests_are_in_the_record():
+    doc = (Path(__file__).parents[1] / "docs" / "experiments.md").read_text(encoding="utf-8").replace("−", "-").replace(",", "")
+    assert set(NUMBERS) == {p[0] for p in PAST}
+    for n, (_, ret, against, theirs, mdd, their_mdd) in NUMBERS.items():
+        head = "#24~#27" if 24 <= n <= 27 else f"#{n} "
+        parts = re.split(r"^(?=#{2,3} )", doc, flags=re.M)
+        text = "".join(p for p in parts if re.match(rf"#+ {re.escape(head)}", p))
+        assert text and (theirs is None) == (against is None), n
+        for v in (ret, theirs, mdd, their_mdd):
+            assert v is None or isinstance(v, str) or re.search(rf"(?<![\d.]){'-' if v < 0 else ''}{abs(v):.1f}%", text), (n, v)
 
 
 def test_fixed_text_matches_the_record():
@@ -118,9 +147,8 @@ def test_fixed_text_matches_the_record():
     assert not set(numbers) & {int(k[1:]) for k in slow.SPECS if k[1:].isdigit()}  # 아직 도는 것은 지난 시험이 아니다
 
 
-def test_plan_drops_past_days():
-    html = share._plan(date(2027, 3, 24))
-    assert "2027년 3월 23일" not in html and "2027년 6월 23일" in html and share._plan(date(2028, 1, 1)) == ""
+def test_every_benchmark_has_a_short_name_and_every_dated_judgement_a_strategy():
+    assert set(SHORT) == {k for k, v in slow.SPECS.items() if v.kind == "control"} and set(JUDGE) <= set(slow.SPECS)
 
 
 def test_page_is_rebuilt_only_every_ten_minutes(data, monkeypatch):
@@ -140,7 +168,7 @@ def test_share_is_the_only_open_record(public_server, data):  # noqa: F811
     mod, base = public_server
     mod.PAPER["store"] = data
     status, headers, body = get(f"{base}/share")
-    assert status == 200 and "가짜 돈으로 하는 투자 시험" in body.decode()
+    assert status == 200 and "자동매매 모의 투자 기록" in body.decode()
     assert headers["Content-Security-Policy"].startswith("default-src 'none'") and "Set-Cookie" not in headers
     assert headers["Cache-Control"] == "public, max-age=300"
     for path in ("/api/paper/summary", "/api/paper/coins", "/api/paper/trades", "/api/account", "/api/arb", "/share/../api/account", "/api/share"):

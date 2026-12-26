@@ -1,0 +1,36 @@
+# 공개 주소(https://1jealy.github.io/auto-trading/)의 기록을 한 시간마다 다시 계산해 gh-pages 가지에 올린다.
+# 비밀 키를 쓰지 않는다. 공개 시세만 읽고, 만든 화면 파일만 올린다(가지에는 커밋을 하나만 둔다).
+name: public-page
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/autotrade/**", "scripts/build_public.py", ".github/workflows/public-page.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: public-page
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: 준비
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q "pandas>=2.2" "numpy>=1.26" "requests>=2.31" "finance-datareader>=0.9.50"
+      - name: 다시 계산해서 올리기
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth 1 origin gh-pages
+          git worktree add -q --detach out FETCH_HEAD
+          result=$(PYTHONPATH=src /tmp/venv/bin/python scripts/build_public.py out | tail -1)
+          cd out
+          git add -A
+          git commit -q --amend -m "기록 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') · $result"
+          git push -q --force origin HEAD:gh-pages
