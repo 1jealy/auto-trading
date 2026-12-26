@@ -28,7 +28,7 @@ const CHART = {
     const series = o.series.filter((s) => s.points.length);
     const W = Math.max(280, el.clientWidth || 600), H = o.height || (el.classList.contains("tall") ? 300 : 220);
     if (!series.length) {
-      el.innerHTML = `<p class="empty chart-empty">${o.empty || "아직 기록이 없어요"}</p>`;
+      el.innerHTML = `<p class="empty chart-empty">${o.empty || "기록 없음"}</p>`;
       return;
     }
     const xs = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => a - b);
@@ -129,7 +129,7 @@ const CHART = {
 
   drawLive(el, o) {
     const pts = o.points.filter((p) => p[0] >= o.from - 2 && p[0] <= o.to);
-    if (pts.length < 2 || !o.ratio) { el.innerHTML = `<p class="empty chart-empty">${o.empty || "시세를 모으는 중이에요. 몇 초만 기다려 주세요"}</p>`; return; }
+    if (pts.length < 2 || !o.ratio) { el.innerHTML = `<p class="empty chart-empty">${o.empty || "시세 수집 중 · 몇 초 뒤 표시"}</p>`; return; }
     const W = Math.max(280, el.clientWidth || 600), H = Math.max(220, el.clientHeight || 300), T = 26, B = 24, L = 4;
     const trades = o.trades.filter((t) => t.exit_t >= o.from && t.entry_t <= o.to), vals = [];
     for (const p of pts) vals.push(p[1] * o.ratio, p[2], p[3]);
@@ -179,7 +179,7 @@ const CHART = {
 
   drawCandles(el, o) {
     const bars = o.bars, n = bars.length;
-    if (!n) { el.innerHTML = `<p class="empty chart-empty">가격 자료가 없어요</p>`; return; }
+    if (!n) { el.innerHTML = `<p class="empty chart-empty">가격 자료 없음</p>`; return; }
     const W = Math.max(280, el.clientWidth || 600), H = Math.max(260, el.clientHeight || 380), T = 24, B = 24, VOL = 46, GAP = 10;
     const mas = bars.filter((b) => b[6] != null);
     let lo = Math.min(...bars.map((b) => b[3]), ...mas.map((b) => b[6] * (1 - o.band)));

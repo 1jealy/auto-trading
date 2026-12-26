@@ -374,7 +374,7 @@ class Engine:
         self.loop_ms: list[float] = []
         up = self.store.uptime()
         if not force and up["last"] and time.time() - up["last"] < 20:
-            raise RuntimeError("다른 엔진이 이미 돌고 있는 것 같습니다(20초 안에 기록이 있음). 하나만 실행하세요.")
+            raise RuntimeError("다른 엔진이 이미 돌고 있는 것 같습니다(20초 안에 기록이 있음). 하나만 실행해야 합니다.")
 
     # 느린 전략: 별도 스레드
     def slow_loop(self) -> None:

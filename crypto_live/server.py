@@ -208,7 +208,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self._authed() or path in OPEN_PATHS or path.startswith(OPEN_PREFIXES):
             return True
         if path.startswith("/api/"):
-            self._json(HTTPStatus.UNAUTHORIZED, {"error": "PIN 을 먼저 입력해 주세요"})
+            self._json(HTTPStatus.UNAUTHORIZED, {"error": "PIN 입력이 필요합니다"})
         else:
             self.send_response(HTTPStatus.SEE_OTHER)
             self.send_header("Location", "/login.html?next=" + urllib.parse.quote(path))
@@ -291,7 +291,7 @@ class Handler(SimpleHTTPRequestHandler):
     # ── #33 사람 판단 (모의 투자 기록에 남길 뿐, 주문 아님) ──
     def _override(self):
         if not self._authed():
-            return self._json(HTTPStatus.UNAUTHORIZED, {"error": "PIN 을 먼저 입력해 주세요"})
+            return self._json(HTTPStatus.UNAUTHORIZED, {"error": "PIN 입력이 필요합니다"})
         if self.headers.get("X-Requested-With") != "paper":  # 다른 사이트에서 몰래 보내는 요청 막기
             return self._json(HTTPStatus.FORBIDDEN, {"error": "허용되지 않은 요청입니다"})
         try:
@@ -304,7 +304,7 @@ class Handler(SimpleHTTPRequestHandler):
             if key != "s33" or coin not in slow.COINS10 or action not in (1, -1, 0):
                 return self._json(HTTPStatus.BAD_REQUEST, {"error": "잘못된 값입니다"})
             store.add_override(key, coin, action, str(body.get("reason") or "")[:300])
-            return self._json(HTTPStatus.OK, {"ok": True, "note": "다음 계산(10분 안) 뒤 첫 결정부터 반영돼요"})
+            return self._json(HTTPStatus.OK, {"ok": True, "note": "다음 계산(10분 안) 뒤 첫 결정부터 반영됩니다"})
         except (ValueError, TypeError) as e:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": f"잘못된 요청: {e}"})
 
@@ -316,8 +316,8 @@ class Handler(SimpleHTTPRequestHandler):
 
             plain, packed = page(store)
         except Exception as e:  # noqa: BLE001 — 자세한 오류는 밖에 보이지 않고 서버 기록에만 남긴다
-            print(f"구경용 페이지를 만들지 못함: {type(e).__name__}: {e}", flush=True)
-            return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "잠시 뒤 다시 열어 주세요"})
+            print(f"공개 화면을 만들지 못함: {type(e).__name__}: {e}", flush=True)
+            return self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "잠시 뒤 다시 열 수 있습니다"})
         zipped = "gzip" in self.headers.get("Accept-Encoding", "")
         body = packed if zipped else plain
         self.cache = "public, max-age=300"
@@ -457,7 +457,7 @@ def main():
             from autotrade.paper.run import start_in_thread
 
             start_in_thread()
-            print("모의 투자 엔진: 켜짐 (가짜 돈, 주문 없음). 이 창을 닫으면 단타 기록도 멈춥니다.", flush=True)
+            print("모의 투자 엔진: 켜짐 (모의 자금, 주문 없음). 이 창을 닫으면 단타 기록도 멈춥니다.", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"모의 투자 엔진을 켜지 못했습니다: {e}", flush=True)
     if arb_wanted(sys.argv):
@@ -471,12 +471,12 @@ def main():
     print(f"이 컴퓨터에서: http://127.0.0.1:{PORT}", flush=True)
     if PUBLIC:
         print(f"접속 코드: {PIN}   (crypto_live/.pin 에 저장됨. 모든 접속에 필요)", flush=True)
-        print(f"듣는 주소: {host}:{PORT}. 밖에서는 HTTPS 주소로만 들어오세요(docs/server_setup.md).", flush=True)
+        print(f"듣는 주소: {host}:{PORT}. 밖에서는 HTTPS 주소로만 접속합니다(docs/server_setup.md).", flush=True)
     elif LAN:
         for a in lan_addresses():
             print(f"폰·패드에서 (같은 와이파이): http://{a}:{PORT}", flush=True)
         print(f"접속 PIN: {PIN}   (crypto_live/.pin 에 저장됨, 바꾸려면 파일을 지우고 다시 실행)", flush=True)
-        print("처음 실행 때 윈도우 방화벽 창이 뜨면 '개인 네트워크'만 허용하세요.", flush=True)
+        print("처음 실행 때 윈도우 방화벽 창이 뜨면 '개인 네트워크'만 허용하면 됩니다.", flush=True)
     print("끄려면 이 창을 닫거나 Ctrl+C", flush=True)
     try:
         server.serve_forever()

@@ -74,7 +74,9 @@
 - **깃허브 공개 주소**는 `.github/workflows/public-page.yml`이 한 시간마다 `scripts/build_public.py`로 만들어 `gh-pages` 가지에 올린다(커밋 하나만 두고 덮어씀).
   서버 기록이 아니라 공개 시세로 다시 계산한 값이라 **판정에는 쓰지 않는다**. #33·#17·#18·#16은 서버에만 있어 뺀다. OKX 가 펀딩비를 3개월치만 주므로 그 가지의 `funding.csv`에 쌓는다(지우지 말 것).
   못 받은 자료는 그 가지의 `status.json`과 커밋 글에 적힌다. 비밀 키를 넣지 않는다.
-- 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것. 화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#news` 로 나뉘고
+- 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것.
+  말투는 공개 화면과 같이 **명사형 종결이나 합쇼체로 짧게** 쓴다(변동성·최대 낙폭·기준 대비·현금 대기 중·매수/매도). '~해요'를 쓰면 테스트가 막는다. `/arb`·로그인·계좌·시세 화면도 같다.
+  화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#news` 로 나뉘고
   보이는 것만 그린다. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다
   `/api/paper/tape?coin=&since=`로 **새 점만** 받는다. 거래에는 앞뒤 시세를 `detail.tape`로 같이 저장한다(다시 보기용, 판정에 안 씀).

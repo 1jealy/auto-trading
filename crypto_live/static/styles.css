@@ -563,14 +563,15 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 
 /* ══ PIN 입력 ══════════════════ */
 
-.login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-page { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px; }
 .login { width: min(100%, 360px); text-align: center; }
 .login-icon { border-radius: 14px; box-shadow: var(--shadow); }
 .login h1 { font-size: 22px; font-weight: 700; margin-top: 14px; }
 .login-note { font-size: 14px; color: var(--ink-2); margin: 6px 0 20px; }
-.login-form { display: grid; gap: 10px; text-align: left; }
+.login-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; text-align: left; }
 .login-form label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .login-form input {
+  width: 100%;
   font: inherit;
   font-size: 24px;
   letter-spacing: 0.3em;

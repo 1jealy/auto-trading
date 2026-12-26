@@ -73,7 +73,7 @@ function render() {
   const p = $("pnl");
   setDir(p, pnl);
   p.querySelector("use").setAttribute("href", pnl > 0 ? "#i-up" : pnl < 0 ? "#i-down" : "#i-flat");
-  p.querySelector("span").textContent = pnl == null ? "—" : `${won(pnl, true)} (${pct(pnlPct)}) 넣은 돈 대비`;
+  p.querySelector("span").textContent = pnl == null ? "—" : `${won(pnl, true)} (${pct(pnlPct)}) 원금 대비`;
   $("principal").textContent = won(a.principal);
   $("cash").textContent = won(a.cash);
   $("realized").textContent = won(a.realized, true);
@@ -146,7 +146,7 @@ function buildEquity() {
   const a = replay();
   if (baseLine) eqSeries.removePriceLine(baseLine);
   baseLine = eqSeries.createPriceLine({ price: a.principal, color: chartTheme().base, lineWidth: 1,
-    lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: "넣은 돈" });
+    lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: "원금" });
   chart.timeScale().fitContent();
   eqLegend(null);
   eqTable();
@@ -227,7 +227,7 @@ function describeAlerts() {
   if (a.loss != null) parts.push(`총 손익 ${a.loss}% 이하`);
   $("al-state").textContent = parts.length
     ? `켜진 알림: ${parts.join(" · ")}${S.soundOn ? " · 소리·진동 켜짐" : ""}`
-    : "켜진 알림이 없습니다. 값을 넣고 저장하세요.";
+    : "켜진 알림이 없습니다. 값을 입력한 뒤 저장하면 켜집니다.";
 }
 function fire(text) {
   $("alert-text").textContent = text;

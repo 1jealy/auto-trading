@@ -66,10 +66,10 @@
       <p class="total" id="total">—</p>
       <p class="pnl" id="pnl" data-dir="flat"><svg width="12" height="12"><use href="#i-flat"/></svg><span>—</span></p>
       <dl class="facts">
-        <div><dt>넣은 돈</dt><dd id="principal">—</dd></div>
+        <div><dt>원금</dt><dd id="principal">—</dd></div>
         <div><dt>보유 현금</dt><dd id="cash">—</dd></div>
-        <div><dt>판매로 확정된 손익</dt><dd id="realized">—</dd></div>
-        <div><dt>24시간 전보다</dt><dd id="day-change">—</dd></div>
+        <div><dt>실현 손익</dt><dd id="realized">—</dd></div>
+        <div><dt>24시간 전 대비</dt><dd id="day-change">—</dd></div>
       </dl>
     </section>
 
@@ -77,17 +77,17 @@
       <h2 class="card-title with-logo" id="hold-heading"><span id="hold-logo" class="coin-logo-slot" aria-hidden="true"></span><span id="hold-name">비트코인</span> 보유</h2>
       <dl class="hold-grid">
         <div><dt>보유량</dt><dd id="qty">—</dd></div>
-        <div><dt>평균 산 가격</dt><dd id="avg">—</dd></div>
-        <div><dt>지금 가격</dt><dd id="now" data-dir="flat">—</dd></div>
-        <div><dt>지금 팔면 받는 돈</dt><dd id="value">—</dd></div>
-        <div class="wide"><dt>보유분 손익 <small>(수수료 빼고)</small></dt><dd id="upnl" data-dir="flat">—</dd></div>
+        <div><dt>평균 매수가</dt><dd id="avg">—</dd></div>
+        <div><dt>현재가</dt><dd id="now" data-dir="flat">—</dd></div>
+        <div><dt>지금 매도 시 수령액</dt><dd id="value">—</dd></div>
+        <div class="wide"><dt>보유분 손익 <small>(수수료 차감)</small></dt><dd id="upnl" data-dir="flat">—</dd></div>
       </dl>
     </section>
 
     <section class="card chart-card" aria-labelledby="eq-heading">
       <div class="card-head">
         <h2 class="card-title" id="eq-heading">계좌 가치 변화</h2>
-        <p class="card-sub">1시간 단위 · 점선은 넣은 돈</p>
+        <p class="card-sub">1시간 단위 · 점선은 원금</p>
       </div>
       <div class="eq-legend" id="eq-legend" aria-hidden="true"></div>
       <div class="eq-chart" id="eq-chart" role="img" aria-label="계좌 가치 변화 그래프. 아래 '표로 보기'에서 같은 숫자를 볼 수 있습니다."></div>
@@ -95,7 +95,7 @@
         <summary>표로 보기</summary>
         <div class="table-scroll">
           <table>
-            <thead><tr><th scope="col">시각</th><th scope="col">계좌 가치</th><th scope="col">넣은 돈 대비</th></tr></thead>
+            <thead><tr><th scope="col">시각</th><th scope="col">계좌 가치</th><th scope="col">원금 대비</th></tr></thead>
             <tbody id="eq-rows"></tbody>
           </table>
         </div>

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import threading
 import urllib.error
 import urllib.parse
@@ -187,5 +188,15 @@ def test_arb_is_off_even_with_flag_and_page_does_not_read_records(remote_server,
     assert get(f"{base}/api/arb")[0] == 401  # 잠금은 그대로
     cookie = login(base, "246810")[1]["Set-Cookie"].split(";")[0]
     status, _, body = get(f"{base}/arb", cookie)
-    assert status == 200 and "꺼 두었어요" in body.decode()
+    assert status == 200 and "차익 관찰 중지" in body.decode()
     assert get(f"{base}/api/arb", cookie)[2] == b'{"off": true, "empty": true}'
+
+
+def test_screens_are_written_in_a_plain_formal_tone():
+    """안쪽 화면도 공개 화면과 같은 말투(명사형 종결·합쇼체)로 쓴다. 서버가 보내는 안내 문장도 같이 본다."""
+    files = [*(ROOT / "crypto_live" / "static").glob("*.js"), *(ROOT / "crypto_live" / "static").glob("*.html"),
+             ROOT / "crypto_live" / "server.py", ROOT / "src" / "autotrade" / "arb_view.py"]
+    assert len(files) > 8
+    for f in files:
+        found = [w for w in re.findall(r"[가-힣]+(?:요|죠)(?![가-힣])", f.read_text(encoding="utf-8")) if not w.endswith(("필요", "중요", "주요", "수요", "개요", "소요"))]
+        assert not found, (f.name, found)

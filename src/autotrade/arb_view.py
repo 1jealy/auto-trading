@@ -236,8 +236,8 @@ function spark(series){
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="3 3"/><polyline points="${pts}" fill="none" stroke="${end>=0?'var(--up)':'var(--down)'}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function table(rows, proj, real){
-  if(!rows.length) return '<p class="muted">아직 기록이 없어요</p>';
-  let h='<table><tr><th>후보</th><th>수수료</th><th>지연</th><th>체결</th><th>못 함</th><th>이긴 비율</th><th>신호 때</th><th>실제 평균</th><th>늦어서 잃은 몫</th><th>10만 원이</th><th>수익률</th>'+(real?'<th>400만 원 기준</th><th>한쪽만 체결</th>':'')+'<th>가장 크게 잃은 1번</th><th>그 1번 빼면</th>'+(proj?'<th>이대로 하루</th><th>이대로 한 달</th>':'')+'<th>몰린 방향</th></tr>';
+  if(!rows.length) return '<p class="muted">기록 없음</p>';
+  let h='<table><tr><th>후보</th><th>수수료</th><th>지연</th><th>체결</th><th>실패</th><th>승률</th><th>신호 시점</th><th>실제 평균</th><th>지연 손실</th><th>10만 원 결과</th><th>수익률</th>'+(real?'<th>400만 원 기준</th><th>한쪽만 체결</th>':'')+'<th>최대 손실 거래</th><th>그 거래 제외 시</th>'+(proj?'<th>하루 환산</th><th>한 달 환산</th>':'')+'<th>쏠린 방향</th></tr>';
   let prev='';
   for(const r of rows){
     const first=r.name!==prev; prev=r.name;
@@ -250,31 +250,31 @@ function table(rows, proj, real){
   return h+'</table>';
 }
 function trades(list){
-  if(!list.length) return '<p class="muted">아직 없어요</p>';
-  let h='<table><tr><th>시각</th><th>판</th><th>코인</th><th>방향</th><th>신호 때</th><th>실제</th><th>번 돈(5만 원 거래)</th></tr>';
+  if(!list.length) return '<p class="muted">거래 없음</p>';
+  let h='<table><tr><th>시각</th><th>판</th><th>코인</th><th>방향</th><th>신호 시점</th><th>실제</th><th>손익(5만 원 거래)</th></tr>';
   for(const r of list) h+=`<tr><td>${hm(r.t)}</td><td>${r.key}</td><td>${r.coin}</td><td>${r.dir}</td><td>${pct(r.signal,2)}</td><td class="${cls(r.net)}">${pct(r.net,2)}</td><td class="${cls(r.won)}">${won(r.won)}</td></tr>`;
   return h+'</table>';
 }
 function render(d){
-  if(d.empty){ $('#head').textContent='아직 기록이 없어요'; return; }
+  if(d.empty){ $('#head').textContent='기록 없음'; return; }
   $('#head').innerHTML=`<span class="chip">시작 ${hm(d.t0)}</span><span class="chip">${d.minutes.toFixed(0)}분째</span><span class="chip">기록 ${d.records.toLocaleString()}건</span><span class="chip" id="lastago"></span>`;
   last=d;
   const proj=d.late_minutes>=d.project_after_min;
-  const tile=r=>`<div class="tile"><div class="n">${r.name} · 일반 수수료 · 0.1초</div><div class="big ${cls(r.won)}">${pct(r.ret,2)}</div><div class="sub">10만 원 → ${krw(r.balance)} (${won(r.won)})${r.ret_cap!=null?' · 400만 원 기준 '+pct(r.ret_cap,3):''} · ${r.filled}번 · 이긴 비율 ${r.win==null?'—':Math.round(r.win*100)+'%'}${proj&&r.day_won!=null?' · 이대로 하루 '+won(r.day_won):''}</div>${spark(r.series)}</div>`;
+  const tile=r=>`<div class="tile"><div class="n">${r.name} · 일반 수수료 · 0.1초</div><div class="big ${cls(r.won)}">${pct(r.ret,2)}</div><div class="sub">10만 원 → ${krw(r.balance)} (${won(r.won)})${r.ret_cap!=null?' · 400만 원 기준 '+pct(r.ret_cap,3):''} · ${r.filled}회 · 승률 ${r.win==null?'—':Math.round(r.win*100)+'%'}${proj&&r.day_won!=null?' · 하루 환산 '+won(r.day_won):''}</div>${spark(r.series)}</div>`;
   const pick=(list,p)=>list.filter(r=>r.key.endsWith('/일반/0.1')&&r.key.startsWith(p));
-  $('#tiles').innerHTML=pick(d.late,'S').map(tile).join('')||'<p class="muted">처음 5분이 지나면 나와요</p>';
-  $('#rtiles').innerHTML=pick(d.real||[],'R').map(tile).join('')||'<p class="muted">처음 5분이 지나면 나와요</p>';
+  $('#tiles').innerHTML=pick(d.late,'S').map(tile).join('')||'<p class="muted">처음 5분이 지난 뒤 표시</p>';
+  $('#rtiles').innerHTML=pick(d.real||[],'R').map(tile).join('')||'<p class="muted">처음 5분이 지난 뒤 표시</p>';
   const rc0=d.real_coins||{coins:[],move_pct:{},max_gap:{}};
   $('#real').innerHTML=(d.real&&d.real.length)?table(d.real, proj, true):
-    '<p class="muted">R은 아직 한 번도 거래하지 않았어요. 고장이 아니라, 아래처럼 틈이 옮기는 비용보다 작아서예요(수수료 전 가장 큰 틈 → 한 번 옮기는 비용).</p>'+
-    (rc0.coins.length?'<table><tr><th>코인</th><th>시작 뒤 가장 큰 틈(수수료 전)</th><th>한 번 옮기는 비용</th><th>모자란 만큼</th></tr>'+
+    '<p class="muted">R의 거래 기록이 없습니다. 고장이 아니라, 아래처럼 틈이 옮기는 비용보다 작기 때문입니다(수수료 전 가장 큰 틈 → 한 번 옮기는 비용).</p>'+
+    (rc0.coins.length?'<table><tr><th>코인</th><th>시작 뒤 가장 큰 틈(수수료 전)</th><th>한 번 옮기는 비용</th><th>부족분</th></tr>'+
       rc0.coins.map(c=>{const g=rc0.max_gap[c], m=rc0.move_pct[c]; return `<tr><td>${c}</td><td>${g==null?'0.1% 넘는 틈 없음':pct(g,2)}</td><td>${m==null?'—':pct(m,1)}</td><td class="down">${g==null||m==null?'—':pct(g-m,1)}</td></tr>`;}).join('')+'</table>':'');
   const rc=d.real_coins||{coins:[],move_pct:{}};
-  $('#realNote').textContent=(rc.coins.length?'코인 10개와 한 번 옮기는 비용(5만 원 거래 대비): '+rc.coins.map(c=>c+(rc.move_pct[c]!=null?' '+(rc.move_pct[c]*100).toFixed(1)+'%':'')).join(', ')+' · ':'')+'한 번에 5만 원 · 쌓이는 방향 거래마다 출금 수수료+원화 1,000원 뺌 · 한쪽만 체결되면 되판 손해 기록 · 필요한 돈 400만 원';
+  $('#realNote').textContent=(rc.coins.length?'코인 10개와 한 번 옮기는 비용(5만 원 거래 대비): '+rc.coins.map(c=>c+(rc.move_pct[c]!=null?' '+(rc.move_pct[c]*100).toFixed(1)+'%':'')).join(', ')+' · ':'')+'한 번에 5만 원 · 쌓이는 방향 거래마다 출금 수수료+원화 1,000원 차감 · 한쪽만 체결되면 되판 손실 기록 · 필요한 돈 400만 원';
   $('#lateNote').textContent=`${d.late_minutes.toFixed(0)}분 동안의 거래 · 10만 원으로 시작(원화 5만 + 코인 5만, 한 번에 5만 원어치) · `+
-    (d.excluded.length?`입출금 막힌 코인 뺌: ${d.excluded.join(', ')}`:'입출금 막힌 코인이 낀 거래 없음')+
+    (d.excluded.length?`입출금 막힌 코인 제외: ${d.excluded.join(', ')}`:'입출금 막힌 코인이 낀 거래 없음')+
     (d.wallet_err?` (입출금 상태 받기 실패: ${d.wallet_err})`:'')+
-    (proj?'':` · '이대로 하루/한 달'은 ${d.project_after_min}분이 지나면 나와요`);
+    (proj?'':` · '하루/한 달 환산'은 ${d.project_after_min}분이 지난 뒤 표시`);
   $('#late').innerHTML=table(d.late, proj, false);
   $('#all').innerHTML=table(d.all, false, false);
   $('#recent').innerHTML=trades(d.recent);
@@ -300,11 +300,11 @@ def off_page() -> str:
     return (
         "<!doctype html><html lang='ko'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>차익 관찰 꺼 둠</title><style>{CSS}</style></head><body><main>"
-        "<h1>차익 관찰은 꺼 두었어요</h1>"
-        "<div class='card'><p>2026년 12월 25일에 껐어요. 거래소 네 곳에서 호가가 1초에 1,700건쯤 오는데 이 서버는 520건쯤만 처리할 수 있어서, "
-        "밀린 옛 가격을 지금 가격으로 알고 비교하고 있었어요.</p>"
-        "<p>그래서 이 서버에서 모은 차익 기록은 <b>판단에 쓰지 않아요.</b> 기록 파일은 지우지 않고 그대로 두었어요.</p>"
-        "<p>단타·느린 전략·공모주 달력은 그대로 돌아가요.</p></div>"
+        "<h1>차익 관찰 중지</h1>"
+        "<div class='card'><p>2026년 12월 25일에 중지했습니다. 거래소 네 곳의 호가가 1초에 약 1,700건 들어오는데 이 서버의 처리량은 약 520건이어서, "
+        "밀린 옛 가격을 현재 가격으로 잘못 비교하고 있었습니다.</p>"
+        "<p>그래서 이 서버에서 모은 차익 기록은 <b>판단에 쓰지 않습니다.</b> 기록 파일은 지우지 않고 보관 중입니다.</p>"
+        "<p>단타·느린 전략·공모주 달력은 정상 가동 중입니다.</p></div>"
         "<p><a href='/paper.html'>모의 투자 화면으로</a></p></main></body></html>"
     )
 
@@ -315,20 +315,20 @@ def page() -> str:
         f"<title>차익 모의 체결</title><style>{CSS}</style></head><body><main>"
         "<h1>국내 거래소 차익 — 모의 체결 (시험 가동)</h1>"
         "<div class='chips'><span id='live'>연결 중…</span><span id='head'></span></div>"
-        "<p>업비트·빗썸·코인원·코빗의 실제 호가로, 한 곳에서 사서 다른 곳에 바로 파는 거래를 계산만 해요. 주문은 내지 않아요. "
-        "숫자는 1초마다 그 자리에서 바뀌어요(페이지 전체를 새로 고치지 않음). 수수료는 가정치(일반: 업비트 0.05%·빗썸 0.25%·코인원·코빗 0.20% / 할인: 모두 0.05%).</p>"
-        "<h2>지금 수익률 — 기존판(S): 들고 있는 코인·옮기는 비용 무시</h2><div class='tiles' id='tiles'></div>"
-        "<h2>지금 수익률 — 현실 계산판(R): 코인 10개만, 옮기는 비용·한쪽만 체결 손해 포함</h2><div class='tiles' id='rtiles'></div>"
-        "<h2>기존판(S) 자세히 — 처음 5분 뺌</h2><p id='lateNote'></p><div class='card' id='late'></div>"
-        "<h2>현실 계산판(R) 자세히 — 처음 5분 뺌</h2><p id='realNote'></p><div class='card' id='real'></div>"
+        "<p>업비트·빗썸·코인원·코빗의 실제 호가로, 한 곳에서 사서 다른 곳에 바로 파는 거래를 계산만 합니다. 주문 기능은 없습니다. "
+        "숫자는 1초마다 갱신됩니다(페이지 전체를 새로 고치지 않음). 수수료는 가정치(일반: 업비트 0.05%·빗썸 0.25%·코인원·코빗 0.20% / 할인: 모두 0.05%).</p>"
+        "<h2>현재 수익률 — 기존판(S): 보유 코인·옮기는 비용 무시</h2><div class='tiles' id='tiles'></div>"
+        "<h2>현재 수익률 — 현실 계산판(R): 코인 10개만, 옮기는 비용·한쪽만 체결 손실 포함</h2><div class='tiles' id='rtiles'></div>"
+        "<h2>기존판(S) 상세 — 처음 5분 제외</h2><p id='lateNote'></p><div class='card' id='late'></div>"
+        "<h2>현실 계산판(R) 상세 — 처음 5분 제외</h2><p id='realNote'></p><div class='card' id='real'></div>"
         "<h2>최근 거래 20개 (일반 수수료·0.1초, S와 R)</h2><div class='card' id='recent'></div>"
-        "<h2>가장 크게 잃은 거래 5개</h2><p>한 번 크게 잃으면 작은 이익 수십 번이 사라져요. 신호 때는 이익이었는데 체결해 보니 손해인 거래가 여기 모여요.</p>"
+        "<h2>손실이 가장 큰 거래 5개</h2><p>한 번의 큰 손실이 작은 이익 수십 번을 지웁니다. 신호 시점에는 이익이었으나 체결 결과가 손실인 거래입니다.</p>"
         "<div class='card' id='worst'></div>"
         "<details><summary>처음부터 전체 (시작할 때 이미 벌어져 있던 차이가 섞여 있음)</summary><div class='card' id='all'></div></details>"
         "<h2>읽는 법</h2><ul class='muted' style='font-size:13px'>"
-        "<li>늦어서 잃은 몫 = 신호 때 순수익 − 실제 체결 순수익. 클수록 남이 먼저 가져가거나 가짜 틈이었다는 뜻.</li>"
-        "<li>이대로 하루·한 달 = 지금까지 번 속도를 그대로 늘린 것. 크게 잃는 거래 한 번에 뒤집히니 참고만.</li>"
-        "<li>몰린 방향이 한쪽으로 크면 코인이 한 거래소에 쌓여, 다시 옮기는 출금 수수료·시간이 들어요(계산에 없음).</li>"
-        "<li>들고 있는 코인 5만 원어치의 값 변동도 계산에 없어요.</li></ul>"
+        "<li>지연 손실 = 신호 시점 순수익 − 실제 체결 순수익. 클수록 남이 먼저 가져가거나 가짜 틈이었다는 뜻.</li>"
+        "<li>하루·한 달 환산 = 지금까지의 수익 속도를 그대로 늘린 값. 큰 손실 한 번에 뒤집히므로 참고용.</li>"
+        "<li>쏠린 방향이 한쪽으로 크면 코인이 한 거래소에 쌓여, 다시 옮기는 출금 수수료·시간이 필요합니다(계산에 없음).</li>"
+        "<li>보유 코인 5만 원어치의 가격 변동도 계산에 없습니다.</li></ul>"
         f"</main><script>{JS}</script></body></html>"
     )

@@ -290,7 +290,7 @@ async function loadHistory() {
     if (id !== state.loadId) return;
     box.dataset.loading = "false";
     box.dataset.error = "true";
-    $("chart-msg").textContent = `차트를 불러오지 못했습니다 (${e.message}). 잠시 뒤 코인을 다시 골라 보세요.`;
+    $("chart-msg").textContent = `차트를 불러오지 못했습니다 (${e.message}). 잠시 뒤 코인을 다시 선택하면 재시도합니다.`;
   }
 }
 
@@ -494,7 +494,7 @@ function renderCost() {
 /* "몇 초 전 갱신" 표시 */
 setInterval(() => {
   if (!state.ws || state.ws.readyState !== 1) return;
-  if (!state.lastMsg) return setStatus("connecting", "실시간 연결됨 · 체결 기다리는 중");
+  if (!state.lastMsg) return setStatus("connecting", "실시간 연결됨 · 체결 대기 중");
   const s = (Date.now() - state.lastMsg) / 1000;
   setStatus(s < 30 ? "live" : "connecting", `실시간 · ${s < 1 ? "방금" : `${Math.floor(s)}초 전`} 갱신`);
 }, 500);
@@ -518,8 +518,8 @@ function selectMarket(market) {
   $("coin-code").textContent = `${market.slice(4)} / 원화`;
   $("coin-logo").replaceChildren(COIN_LOGO.el(market.slice(4), 40));
   $("price").textContent = "—";
-  $("trades").replaceChildren(Object.assign(document.createElement("li"), { className: "empty", textContent: "체결을 기다리는 중…" }));
-  $("book").replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: "호가를 기다리는 중…" }));
+  $("trades").replaceChildren(Object.assign(document.createElement("li"), { className: "empty", textContent: "체결 대기 중…" }));
+  $("book").replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: "호가 대기 중…" }));
   state.upSpread = null; state.coSpread = null; state.lastMsg = 0;
   renderCost();
   legendTime = null;
@@ -574,10 +574,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   try {
     await loadMarkets();
   } catch (e) {
-    setStatus("error", "코인 목록을 못 받음");
+    setStatus("error", "코인 목록 수신 실패");
     $("chart-box").dataset.loading = "false";
     $("chart-box").dataset.error = "true";
-    $("chart-msg").textContent = `코인 목록을 받지 못했습니다 (${e.message}). 인터넷 연결을 확인하고 새로고침해 주세요.`;
+    $("chart-msg").textContent = `코인 목록을 받지 못했습니다 (${e.message}). 인터넷 연결 확인 후 새로고침이 필요합니다.`;
     return;
   }
   const saved = store.get("market", "KRW-BTC");
