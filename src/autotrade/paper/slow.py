@@ -469,6 +469,66 @@ def _applied(t: float, dates: pd.DatetimeIndex) -> pd.Timestamp | None:
     return day if day in dates else None
 
 
+# ── #41 오를 때만 1배 (#40 '요즘 4칸'을 배율 상한 1로, 2026-12-26 등록) ──
+from autotrade.config import COIN as _COIN, KR_ETF as _KR_ETF, US_ETF as _US_ETF  # noqa: E402
+from autotrade.strategies.rising_2x import FixedMix, RisingTwoX, Slot  # noqa: E402
+
+START_41 = pd.Timestamp("2026-12-28")
+RISE_KEYS = ("KOSPI", "KOSDAQ", "NASDAQ", "BTC")
+RISE_NAMES = {"ONE_KOSPI": "KODEX 200", "ONE_KOSDAQ": "KODEX 코스닥150", "ONE_NASDAQ": "QQQ", "ONE_BTC": "비트코인",
+              "SAFE": "단기채권", "S_KOSPI": "코스피200", "S_KOSDAQ": "코스닥", "S_NASDAQ": "나스닥100", "S_BTC": "비트코인"}
+RISE_COSTS = (("ONE_KOSPI", _KR_ETF), ("ONE_KOSDAQ", _KR_ETF), ("ONE_NASDAQ", _US_ETF), ("ONE_BTC", _COIN), ("SAFE", _KR_ETF))
+
+
+def rise_slots() -> list[Slot]:
+    """#40 scripts/exp40_rising_2x.slots_of(keys, "ONE") 와 같다: 배율 1, 코인은 365일."""
+    return [Slot(f"S_{k}", f"ONE_{k}", 1.0, 365 if k == "BTC" else 252) for k in RISE_KEYS]
+
+
+def _oc(d: pd.DataFrame, adjust: bool = False) -> pd.DataFrame:
+    k = d["Adj Close"] / d["Close"] if adjust and "Adj Close" in d.columns else 1.0
+    out = pd.DataFrame({"Open": d["Open"] * k, "Close": d["Close"] * k})
+    return out.where(out > 0)
+
+
+def rising_prices(ks: pd.DataFrame, kq: pd.DataFrame, ndx: pd.DataFrame, kodex200: pd.DataFrame, kodex150: pd.DataFrame,
+                  qqq: pd.DataFrame, safe: pd.DataFrame, usdkrw: pd.Series, btc: pd.DataFrame) -> Prices:
+    """#40 build('요즘4칸')과 같은 열 이름으로 가격표를 만든다(ONE_* 상품, SAFE, S_* 기준 지수는 시가를 비워 거래 대상 아님).
+    환율은 야후 종가를 그날 값으로 쓴다(주말은 직전 값)."""
+    q = _oc(qqq, adjust=True)
+    fx = usdkrw.dropna().sort_index()
+    fx = fx[~fx.index.duplicated(keep="last")].reindex(q.index, method="ffill")
+    sf = _oc(safe)
+    bad = (sf["Open"] / sf["Close"].shift(1) - 1).abs() > 0.003  # 거의 안 움직이는 상품이라 자료 오류로 봄(#40과 같음)
+    sf["Open"] = sf["Open"].where(~bad, sf["Close"].shift(1))
+    b = _oc(btc)
+    cols = {"ONE_KOSPI": _oc(kodex200), "ONE_KOSDAQ": _oc(kodex150), "ONE_NASDAQ": q.mul(fx, axis=0), "ONE_BTC": b, "SAFE": sf}
+    signals = {"KOSPI": _oc(ks)["Close"], "KOSDAQ": _oc(kq)["Close"], "NASDAQ": _oc(ndx)["Close"], "BTC": b["Close"]}
+    idx = pd.DatetimeIndex(sorted(set().union(*(x.dropna().index for x in signals.values()))))
+    o = pd.DataFrame({k: v["Open"].reindex(idx) for k, v in cols.items()})
+    c = pd.DataFrame({k: v["Close"].reindex(idx) for k, v in cols.items()})
+    for k, x in signals.items():
+        o[f"S_{k}"], c[f"S_{k}"] = float("nan"), x.reindex(idx)
+    return Prices(o, c)
+
+
+def rising_table(history: Prices) -> list[dict]:
+    """화면용: 칸마다 기준 지수·200일 평균·켜짐·흔들림·비중(지금 계산하면)."""
+    r = RisingTwoX(rise_slots(), "SAFE", START_41)
+    rows = []
+    for sl in r.slots:
+        x = history.close[sl.signal].dropna().to_numpy(dtype=float)
+        if len(x) < r.ma + 1:
+            rows.append({"slot": sl.signal, "name": RISE_NAMES[sl.signal], "ready": False})
+            continue
+        last = x[-r.vol_days - 1:]
+        vol = float(pd.Series(last).pct_change().dropna().std()) * sl.days_per_year ** 0.5
+        rows.append({"slot": sl.signal, "name": RISE_NAMES[sl.signal], "ready": True, "close": float(x[-1]),
+                     "ma": float(x[-r.ma:].mean()), "rising": r.is_rising(x), "vol": vol,
+                     "exposure": r.exposure(x, sl), "weight": r.exposure(x, sl) / len(r.slots)})
+    return rows
+
+
 # ── 자료 만들기 ──
 def funding_average(funding: pd.Series, dates: pd.DatetimeIndex, count: int = 9) -> pd.Series:
     """날짜 D(UTC) 캔들이 끝나는 시각 **이전에** 확정된 최근 count 회 펀딩비의 평균. 자료가 끊겼으면 NaN."""
@@ -537,6 +597,7 @@ class SlowSpec:
     start: pd.Timestamp
     controls: tuple[str, ...] = ()  # 이겨야 하는 대조군 key (전부)
     hold: int = 0  # 0 이 아니면 한 번 사서 이만큼(거래일) 들고 파는 전략
+    ticker_costs: tuple = ()  # (종목, CostModel) — 종목마다 비용이 다를 때(#41)
 
 
 SPECS = {
@@ -564,6 +625,9 @@ SPECS = {
     "c_usdt": SlowSpec("c_usdt", "테더 그냥 보유", "control", "D", COIN_COSTS, False, START_NEW),
     "c_btc2": SlowSpec("c_btc2", "비트코인 그냥 보유 (12-23부터)", "control", "D", COIN_COSTS, False, START_NEW),
     "c_coin10": SlowSpec("c_coin10", "코인 10개 그냥 보유", "control", "D", COIN_COSTS, False, START_NEW),
+    "s41": SlowSpec("s41", "#41 오를 때만 1배 (주식 3칸 + 비트코인)", "strategy", "D", _KR_ETF, False, START_41, ("c_mix4",),  # #12 는 참고로만(시작일이 달라 견주면 틀린다)
+                    ticker_costs=RISE_COSTS),
+    "c_mix4": SlowSpec("c_mix4", "같은 4칸 1배로 나눠 담기", "control", "D", _KR_ETF, False, START_41, ticker_costs=RISE_COSTS),
 }
 
 
@@ -572,7 +636,9 @@ def make_strategy(key: str) -> Strategy:
             "c_btc": BuyAndHold, "c_etf4": BuyAndHold, "c_etf5": BuyAndHold, "c_kodex": BuyAndHold,
             "s29": FundingDip, "s30": KimchiDip, "s31": TrendBasket, "s32": VolTargetTrend,
             "s33": lambda: TrendBasket(use_overrides=True), "s34": TetherPark, "s36": lambda: TrendBasket(use_overrides=True),
-            "s38": EqualOnce, "c_other38": EqualOnce, "c_kq150": EqualOnce, "c_usdt": BuyAndHold, "c_btc2": BuyAndHold, "c_coin10": HoldFromStart}[key]()
+            "s38": EqualOnce, "c_other38": EqualOnce, "c_kq150": EqualOnce, "c_usdt": BuyAndHold, "c_btc2": BuyAndHold, "c_coin10": HoldFromStart,
+            "s41": lambda: RisingTwoX(rise_slots(), "SAFE", START_41),
+            "c_mix4": lambda: FixedMix({f"ONE_{k}": 1 / len(RISE_KEYS) for k in RISE_KEYS}, START_41)}[key]()
 
 
 def replay(key: str, prices: Prices, capital: float = CAPITAL) -> BacktestResult:
@@ -581,7 +647,8 @@ def replay(key: str, prices: Prices, capital: float = CAPITAL) -> BacktestResult
         return run_backtest(prices, make_strategy(key), once_dates(prices.dates, spec.start, spec.hold), spec.costs, capital,
                             integer_shares=spec.integer_shares)
     return run_backtest(prices, StartAt(make_strategy(key), spec.start), spec.freq, spec.costs, capital,
-                        integer_shares=spec.integer_shares, min_trade_frac=0.03)
+                        integer_shares=spec.integer_shares, min_trade_frac=0.03,
+                        costs_by_ticker=dict(spec.ticker_costs) or None)
 
 
 def summarize(key: str, res: BacktestResult, prices: Prices, names: dict[str, str] | None = None) -> dict:

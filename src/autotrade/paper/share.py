@@ -102,6 +102,11 @@ def public_market(items: dict) -> dict:
     for r in ex("s12").get("rows") or []:
         if r["is_stock"]:
             rows.append({"name": f"{r['name']} ETF, 120일 평균보다", "key": "s12", "now": _pct(r["close"] / r["ma"] - 1), "line": "0% 위 (금요일마다)", "ok": bool(r["above"])})
+    band = slow.RisingTwoX(slow.rise_slots(), "SAFE", slow.START_41).band
+    for r in ex("s41").get("rows") or []:
+        if r.get("ready"):
+            gap = r["close"] / r["ma"] - 1
+            rows.append({"name": f"{r['name']}, 200일 평균보다", "key": "s41", "now": _pct(gap), "line": f"{_pct(band)} 위", "ok": gap > band})
     return {"rows": rows, "as_of": next((x["date"] for x in (a, b, c, d, e) if x.get("date")), None)}
 
 

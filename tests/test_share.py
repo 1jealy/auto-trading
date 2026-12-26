@@ -191,3 +191,11 @@ def test_readme_matches_the_visitor_page():
     n = {v: sum(p[3] == v for p in PAST) for v in share.VERDICT}
     assert f"지금까지 시도 {TRIES}번" in text and f"방법 {len(PAST)}개 중 통과 {n['pass']}개, 겨우 통과 {n['weak']}개, 탈락 {n['fail']}개" in text
     assert not [p[0] for p in PAST if f"| #{p[0]} | {p[1]} |" not in text]
+
+
+def test_market_shows_s41_line_but_not_weights():
+    row = {"slot": "S_KOSPI", "name": "코스피200", "ready": True, "close": 103.0, "ma": 100.0, "rising": True, "vol": 0.2, "exposure": 1.0, "weight": 0.25}
+    items = {"s41": {"explain": {"as_of": "2026-12-28", "rows": [row, dict(row, name="코스닥", close=101.0), {"slot": "S_BTC", "name": "비트코인", "ready": False}]}}}
+    rows = share.public_market(items)["rows"]
+    assert [(r["name"], r["now"], r["line"], r["ok"]) for r in rows] == [("코스피200, 200일 평균보다", "+3.0%", "+2.0% 위", True), ("코스닥, 200일 평균보다", "+1.0%", "+2.0% 위", False)]
+    assert all(set(r) == {"name", "key", "now", "line", "ok"} for r in rows)  # 비중·켜짐 상태는 내보내지 않는다

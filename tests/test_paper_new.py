@@ -382,3 +382,26 @@ def test_next_time_of_once_strategy():
     at = lambda *a: next_times(datetime(*a, tzinfo=timezone.utc)).get("s38")  # noqa: E731
     assert at(2026, 12, 23) == datetime(2027, 1, 4, 6, 30, tzinfo=timezone.utc).timestamp()
     assert at(2027, 1, 5) == datetime(2027, 3, 4, 6, 30, tzinfo=timezone.utc).timestamp() and at(2027, 4, 1) is None
+
+
+def test_s41_uses_exp40_rule_at_one_x_and_builds_prices():
+    from autotrade.strategies.rising_2x import RisingTwoX
+
+    st = slow.make_strategy("s41")
+    assert isinstance(st, RisingTwoX)
+    assert (st.ma, st.band, st.target_vol, st.vol_days) == (200, 0.02, 0.40, 20)  # #40 숫자 그대로
+    assert all(s.leverage == 1.0 for s in st.slots) and [s.hold for s in st.slots] == ["ONE_KOSPI", "ONE_KOSDAQ", "ONE_NASDAQ", "ONE_BTC"]
+    assert dict(slow.SPECS["s41"].ticker_costs)["ONE_NASDAQ"].commission == 0.0010
+    kr = pd.bdate_range("2025-01-01", periods=300)
+    allday = pd.date_range("2025-01-01", periods=420)
+    df = lambda idx, v: pd.DataFrame({"Open": v, "Close": v}, index=idx)  # noqa: E731
+    up = np.linspace(100, 200, len(kr))
+    q = df(kr, up)
+    q["Adj Close"] = q["Close"] * 0.5  # 배당 반영 값으로 맞춤
+    p = slow.rising_prices(df(kr, up), df(kr, up), df(kr, up), df(kr, up), df(kr, up), q, df(kr, np.full(len(kr), 100.0)),
+                           pd.Series(1000.0, index=kr), df(allday, np.linspace(1e7, 2e7, len(allday))))
+    assert {"S_KOSPI", "S_BTC", "ONE_NASDAQ", "SAFE"} <= set(p.tickers)
+    assert p.open["S_KOSPI"].isna().all()  # 기준 지수는 거래 대상 아님
+    assert p.close["ONE_NASDAQ"].dropna().iloc[0] == pytest.approx(100 * 0.5 * 1000)  # 배당 반영 × 환율
+    w = RisingTwoX(slow.rise_slots(), "SAFE", p.dates[0]).target_weights(p)
+    assert w.sum() == pytest.approx(1.0) and w.max() <= 0.25 + 1e-9  # 칸마다 최대 25%, 나머지는 단기채권

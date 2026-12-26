@@ -262,3 +262,10 @@ def test_funding_is_accumulated_in_store(tmp_path):
                                                       "fundingRate": "0.0002"}]), "okx_swap")
     got = store.funding("okx_swap")
     assert len(got) == 4 and got.iloc[-1] == pytest.approx(0.0002)
+
+
+def test_rivals_started_the_same_day():
+    """비교 상대는 같은 날 시작한 것만: 시작일이 다른 성적과 견주면 앞섰다는 숫자가 틀린다."""
+    for key, spec in slow.SPECS.items():
+        for c in spec.controls:
+            assert slow.SPECS[c].start == spec.start, (key, c)
