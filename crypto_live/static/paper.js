@@ -55,6 +55,8 @@ const SLOW_INFO = {
   c_usdt: { color: "--ink-3", dash: "5 2 1 2" },
   c_btc2: { color: "--ink-3", dash: "1 3" },
   c_coin10: { color: "--ink-3", dash: "9 3" },
+  s41: { desc: "코스피200·코스닥·나스닥100·비트코인 4칸에 똑같이 나눕니다. 칸마다 기준 지수가 200일 평균보다 2% 넘게 오르면 켜고 2% 넘게 내리면 끄며, 켠 칸도 최근 20일 흔들림이 연 40%를 넘으면 그만큼 덜 담습니다. 나머지는 단기채권. 매일 장이 끝난 뒤 판단, 다음 날 아침 체결. (#40 시험을 본 뒤 고른 규칙이라 앞으로 12개월 기록으로만 판정)", color: "--s-e", dash: "6 3" },
+  c_mix4: { color: "--ink-3", dash: "6 2 1 2" },
 };
 const SCALP_INFO = {
   s18: "해외가 3초에 0.15% 오르고, 업비트가 뒤처진 폭이 그 순간 비용(호가 차이 + 수수료 0.10%)보다 0.05%p 넘게 클 때만 100만 원을 삽니다. 따라잡거나, 해외가 되돌아오거나, 30초가 지나면 팔아요.",
@@ -414,6 +416,14 @@ function explain32(x) {
     <ul class="check-list crit"><li class="check ${x.holding ? "ok" : "no"}">${icon(x.holding ? "ok" : "no")}<div><p class="check-title">60일 평균 띠 위</p><p class="check-detail">종가 ${num(x.close)}원 · 60일 평균 ${num(x.ma)}원 (사려면 +2% 위, 팔려면 −2% 아래)</p></div></li>
     <li class="check ok">${icon("ok")}<div><p class="check-title">최근 20일 흔들림(연환산)</p><p class="check-detail">${pct(x.vol, 0, false)} → 담을 비중 ${pct(Math.min(1, 0.5 / (x.vol || 1)), 0, false)}</p></div></li></ul>`;
 }
+function explain41(x) {
+  if (!x || !x.rows) return `<p class="empty">자료가 모자라요</p>`;
+  return `<p class="fine-note">${x.as_of} 마감 기준 (지금 계산하면)</p>
+    <div class="table-scroll"><table class="cost tbl-s"><thead><tr><th scope="col">칸</th><th scope="col">200일 평균 대비</th><th scope="col">흐름</th><th scope="col">흔들림(1년)</th><th scope="col">담을 비중</th></tr></thead><tbody>${
+    x.rows.map((r) => !r.ready ? `<tr><th scope="row">${esc(r.name)}</th><td colspan="4">200일치 자료가 모자라요</td></tr>`
+      : `<tr><th scope="row">${esc(r.name)}</th><td data-dir="${dirOf(r.close / r.ma - 1)}">${pct(r.close / r.ma - 1, 1)}</td><td>${r.rising ? "<b>켜짐</b>" : "꺼짐"}</td><td>${pct(r.vol, 0, false)}</td><td>${r.rising ? pct(r.weight, 1, false) : "0% (단기채권)"}</td></tr>`).join("")}</tbody></table></div>
+    <p class="fine-note">켜려면 평균보다 +2% 위, 끄려면 −2% 아래. 칸마다 최대 25%, 남는 몫은 단기채권.</p>`;
+}
 function explain34(x) {
   if (!x) return `<p class="empty">자료가 모자라요</p>`;
   const low = x.premium != null && x.low != null && x.premium <= x.low, gap = x.premium != null && x.gap_line != null && x.premium < x.gap_line;
@@ -554,7 +564,7 @@ async function saveDecision(e) {
 }
 
 /* ── 전략별 ── */
-const PICKS = ["s12", "s13", "s14", "s29", "s30", "s31", "s32", "s34", "s36", "s38"];
+const PICKS = ["s12", "s13", "s14", "s29", "s30", "s31", "s32", "s34", "s36", "s38", "s41"];
 function renderPicks(d) {
   const by = Object.fromEntries((d.board || []).map((r) => [r.key, r]));
   if (!PICKS.includes(S.pick)) S.pick = PICKS[0];
@@ -582,7 +592,7 @@ function renderSlowCard(d, key) {
   const frozenLine = !fz ? "" : !fz.n ? `<p class="fine-note">첫 결정부터 내린 순간의 값으로 저장해 둡니다(판정은 저장한 결정으로).</p>` : fz.changed.length
     ? `<p class="warn-line">처음 저장한 결정과 지금 다시 계산한 결정이 다른 날이 있어요: ${fz.changed.map(esc).join(", ")}. 판정은 처음 저장한 결정으로 합니다(자료가 나중에 고쳐졌을 수 있음).</p>`
     : `<p class="fine-note">결정 ${num(fz.n)}번을 내린 순간의 값으로 저장해 두었고, 다시 계산해도 모두 같아요.</p>`;
-  const explain = { s13: explain13, s14: explain14, s12: explain12, s29: explain29, s30: explain30, s32: explain32, s31: explainBasket, s34: explain34, s36: explainBasket, s38: explain38 }[key](it.explain);
+  const explain = { s13: explain13, s14: explain14, s12: explain12, s29: explain29, s30: explain30, s32: explain32, s31: explainBasket, s34: explain34, s36: explainBasket, s38: explain38, s41: explain41 }[key](it.explain);
   const trades = it.trades.slice(-8).reverse();
   const draw = [it, ...(it.controls || []).map((k) => items[k])].filter((v) => v && !v.error && v.curve.length > 1)
     .map((v) => ({ name: v.name, color: v === it ? "--accent" : "--ink-3", dash: v === it ? "" : SLOW_INFO[v.key].dash || "4 4", points: dayPoints(v.curve) }));

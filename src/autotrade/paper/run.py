@@ -44,6 +44,19 @@ def log(msg: str) -> None:
 # ── 느린 전략 자료 ──
 HISTORY_FROM = slow.START_COIN - pd.Timedelta(days=130)  # 시작 전 90일 자료가 필요하다. '최근 며칠'로 받으면 몇 달 뒤 초반 결정이 잘려 나간다
 ETF_FROM = slow.START_ETF - pd.Timedelta(days=420)
+RISE_FROM = slow.START_41 - pd.Timedelta(days=450)  # #41: 200거래일 평균이 시작 전에 준비되도록(고정 시작일, 다시 계산해도 같게)
+
+
+def rising_prices(feeds: Feeds) -> Prices:
+    """#41 자료: 지수·국내 ETF·QQQ 는 FinanceDataReader, 환율은 야후, 비트코인은 업비트 일봉."""
+    import FinanceDataReader as fdr
+
+    start = RISE_FROM.strftime("%Y-%m-%d")
+    get = {c: fdr.DataReader(c, start) for c in ("KS200", "KQ11", "^NDX", "069500", "229200", "QQQ", "153130")}
+    btc = crypto_prices([slow.BTC], start=RISE_FROM.to_pydatetime(), session=feeds.s)
+    b = pd.DataFrame({"Open": btc.open[slow.BTC], "Close": btc.close[slow.BTC]})
+    return slow.rising_prices(get["KS200"], get["KQ11"], get["^NDX"], get["069500"], get["229200"], get["QQQ"],
+                              get["153130"], feeds.usdkrw_daily(), b)
 
 
 def crypto_prices(markets=slow.COINS4, start: datetime = HISTORY_FROM.to_pydatetime(), session=None, frames: dict | None = None) -> Prices:
@@ -105,6 +118,7 @@ def next_times(now: datetime | None = None) -> dict[str, float]:
     out = {"s13": day.timestamp(), "s14": monday.timestamp(), "s12": friday.timestamp()}
     first = (slow.START_NEW + timedelta(days=1)).tz_localize("UTC")  # 시작일 봉이 끝나는 때가 첫 결정
     out.update({k: max(day, first).timestamp() for k in ("s29", "s30", "s31", "s32", "s33", "s34", "s36")})
+    out["s41"] = max(day, (slow.START_41 + timedelta(days=1)).tz_localize("UTC")).timestamp()
     buy = slow.START_EXEMPT.tz_localize(KST) + timedelta(hours=15, minutes=30)
     sell = (slow.START_EXEMPT + pd.offsets.BDay(slow.EXEMPT_HOLD + 3)).tz_localize(KST) + timedelta(hours=15, minutes=30)  # 설 연휴·삼일절 3일
     if k < sell:
@@ -318,7 +332,25 @@ def compute_slow(feeds: Feeds, store: Store | None = None) -> dict:
             d["holdings"], d["trades"] = [], d["trades"][-3:]
         return d
 
-    for key, fn in (("s14", s14), ("c_btc", c_btc), ("s13", s13), ("s12", s12), ("c_etf4", c_etf4), ("c_etf5", c_etf5),
+    rp: dict = {}
+
+    def need_rise() -> Prices:
+        if "p" not in rp:
+            rp["p"] = rising_prices(feeds)
+        return rp["p"]
+
+    def s41() -> dict:
+        p = need_rise()
+        d = finish("s41", slow.replay("s41", p), p, slow.RISE_NAMES)
+        done = completed(p, "coin")
+        d["explain"] = {"as_of": done.dates[-1].strftime("%Y-%m-%d"), "rows": slow.rising_table(done)}
+        return d
+
+    def c_mix4() -> dict:
+        p = need_rise()
+        return finish("c_mix4", slow.replay("c_mix4", p), p, slow.RISE_NAMES)
+
+    for key, fn in (("s41", s41), ("c_mix4", c_mix4), ("s14", s14), ("c_btc", c_btc), ("s13", s13), ("s12", s12), ("c_etf4", c_etf4), ("c_etf5", c_etf5),
                     ("c_kodex", c_kodex), ("s29", s29), ("s30", s30), ("s31", lambda: basket("s31", False)),
                     ("s32", s32), ("s33", lambda: basket("s33", True)), ("s34", s34),
                     ("s36", lambda: basket("s36", True, flip=True)), ("c_usdt", c_usdt),
