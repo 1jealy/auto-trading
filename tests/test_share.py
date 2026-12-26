@@ -156,3 +156,10 @@ def test_error_detail_is_not_shown(public_server, data, monkeypatch):  # noqa: F
     monkeypatch.setattr(share, "page", lambda s: (_ for _ in ()).throw(RuntimeError("비밀오류")))
     status, _, body = get(f"{base}/share")
     assert status == 503 and "비밀오류" not in body.decode()
+
+
+def test_readme_matches_the_visitor_page():
+    text = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    n = {v: sum(p[3] == v for p in PAST) for v in share.VERDICT}
+    assert f"지금까지 시도 {TRIES}번" in text and f"방법 {len(PAST)}개 중 통과 {n['pass']}개, 겨우 통과 {n['weak']}개, 탈락 {n['fail']}개" in text
+    assert not [p[0] for p in PAST if f"| #{p[0]} | {p[1]} |" not in text]

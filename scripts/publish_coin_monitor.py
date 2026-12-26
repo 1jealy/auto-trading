@@ -3,7 +3,8 @@
     python scripts/publish_coin_monitor.py          # 복사 + 커밋 + 올리기
     python scripts/publish_coin_monitor.py --dry    # 복사만 (올리지 않음)
 
-- 연구 저장소(auto-trading)는 비공개로 두고, 화면 파일만 옆 폴더 ../coin-monitor 로 복사한다.
+- 화면 파일만 옆 폴더 ../coin-monitor 로 복사한다. README 와 그 그림은 docs/coin_monitor/ 에 있는 것을 그대로 올린다.
+- 2026-11-14 뒤로 화면을 새로 올린 적이 없다. 새로 올리면 '모의 투자' 화면이 #8 대신 지금 것(공개 주소에서는 기록 없음)으로 바뀌므로 README 도 함께 고칠 것.
 - 올라가는 것: 화면(HTML·JS·CSS), 아이콘, 예시 모의 계좌. PC 서버 전용(PIN 화면, 서버 코드)은 빼고,
   개인 계좌 기록(account.json)·PIN·키는 애초에 static 폴더에 없다.
 """
@@ -20,21 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "crypto_live" / "static"
 DEST = ROOT.parent / "coin-monitor"
+ABOUT = ROOT / "docs" / "coin_monitor"  # README.md 와 img/
 SKIP = {"login.html"}  # PC 서버에서만 쓰는 화면
 ALLOWED_SUFFIX = {".html", ".js", ".css", ".webmanifest", ".png", ".json"}
-
-README = """# 코인 모니터
-
-비트코인 시세와 **모의 계좌**를 실시간으로 보는 웹 앱입니다. 폰·패드에서 홈 화면에 추가하면 앱처럼 열립니다.
-
-- 열기: https://1jealy.github.io/coin-monitor/paper.html (모의 투자) · account.html (내 계좌) · index.html (시세)
-- 가격: 업비트 공개 시세(실시간 웹소켓, REST)를 브라우저가 직접 받습니다. 서버는 없습니다.
-- 계좌: `mock_account.json`의 **예시 기록**입니다. 실제 계좌가 아니며, 주문 기능도 없습니다.
-- 투자 판단의 근거가 아니라 관찰용입니다.
-
-사용한 공개 라이브러리: [Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0),
-[Pretendard](https://github.com/orioncactus/pretendard) (SIL OFL 1.1).
-"""
 
 
 def run(*cmd: str) -> str:
@@ -65,7 +54,7 @@ def main(dry: bool) -> None:
     for html in DEST.glob("*.html"):
         text = html.read_text(encoding="utf-8")
         html.write_text(asset.sub(rf"\g<1>\g<2>?v={stamp}\g<3>", text), encoding="utf-8")
-    (DEST / "README.md").write_text(README, encoding="utf-8")
+    shutil.copytree(ABOUT, DEST, dirs_exist_ok=True)
     (DEST / ".nojekyll").write_text("", encoding="utf-8")  # GitHub Pages 가 파일을 그대로 쓰게
 
     files = sorted(str(p.relative_to(DEST)) for p in DEST.rglob("*") if p.is_file() and ".git" not in p.parts)

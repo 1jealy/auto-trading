@@ -68,7 +68,7 @@
 - **구경용 페이지 `/share`(`paper/share.py`)는 접속 코드 없이 누구나 본다.** 보일 항목은 `public_rows`·`public_curve`(비율만, 금액 없음)·`public_ipo`(개수만)에서만 고른다: 보유 종목·회사 이름·내 판단·이유·계좌·뉴스·
   실시간 단타·오류 내용·#36은 넣지 말 것. 10분에 한 번만 만들고, 버튼이나 쓰는 기능을 붙이지 않는다.
   #33 은 그래프와 최대 하락도 안 보인다(`NO_CURVE`, 판단이 드러남). 스크립트는 못 쓴다(보안 설정이 막음): 그래프는 서버가 그림으로 그린다.
-  지난 시험 결과·배운 것·일정은 `paper/share_text.py`의 고정된 글이다. **새 시도를 등록하면 `TRIES`, 판정이 나면 `PAST`에 한 줄**을 더할 것(테스트가 `docs/experiments.md`와 견준다).
+  지난 시험 결과·배운 것·일정은 `paper/share_text.py`의 고정된 글이다. **새 시도를 등록하면 `TRIES`, 판정이 나면 `PAST`에 한 줄**을 더할 것(테스트가 `docs/experiments.md`·`README.md`와 견준다).
 - 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것. 화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#news` 로 나뉘고
   보이는 것만 그린다. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다
