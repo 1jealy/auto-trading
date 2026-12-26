@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import gzip
+import re
+from datetime import date
+from pathlib import Path
 
 import pytest
 
 from autotrade.paper import share, slow, view
+from autotrade.paper.share_text import PAST, TRIES
 from autotrade.paper.store import Store, write_json
 from test_crypto_server import get, public_server, remote_server  # noqa: F401
 
@@ -24,6 +28,8 @@ def _item(key, name, kind="strategy", ret=0.01, controls=(), trades=1, **more):
 @pytest.fixture()
 def data(monkeypatch, tmp_path):
     monkeypatch.setattr(share, "SLOW_PATH", tmp_path / "slow.json")
+    monkeypatch.setattr(share, "IPO_PATH", tmp_path / "ipo.json")
+    write_json(tmp_path / "ipo.json", {"rows": [{"name": "비밀회사"}], "score": {"all": {"n": 4, "loss": 1, "won": 777_777, "known": 4}}})
     monkeypatch.setattr(share, "_PAGE", {"at": 0.0, "ttl": 0.0, "body": None})
     monkeypatch.setattr(view, "_CACHE", {})
     write_json(tmp_path / "slow.json", {"updated": 1_798_200_000.0, "news": "비밀뉴스", "items": {
@@ -40,8 +46,9 @@ def test_page_shows_only_chosen_fields(data):
     html = plain.decode()
     assert gzip.decompress(packed) == plain
     assert not [s for s in (*SECRET, "/home/ubuntu", "10,340,000") if s in html]
-    assert "+3.4%" in html and "−1.2%" in html and "비트코인 그냥 보유보다 +4.6%p" in html and "거래 3번" in html
+    assert "+3.4%" in html and "−1.2%" in html and "비트코인 그냥 보유보다 <b>+4.6%p</b>" in html and "거래 3번" in html
     assert "&lt;b&gt;코인" in html and "<b>코인" not in html
+    assert "4개가 상장했고, 그중 1개가" in html and "777" not in html
     assert "2027년 1월 4일 시작" in html and "자료를 받지 못했어요" in html and "투자 권유가 아닙니다" in html
     assert "<script" not in html and "<form" not in html and "<button" not in html and "{{" not in html
     assert "비교할 수 있는 전략 1개 중 1개가" in html
@@ -55,7 +62,65 @@ def test_real_company_names_never_appear(data):
 
 def test_public_rows_is_a_whitelist():
     row = {"key": "s31", "name": "n", "group": "slow", "started": True, "ret": 0.1, "trades": 1, "holding": ["비밀회사"], "value": 1, "new": "비밀"}
-    assert set(share.public_rows([row])[0]) == {"key", "name", "control", "ok", "started", "start", "ret", "trades", "diff", "against"}
+    assert set(share.public_rows([row])[0]) == {"key", "name", "control", "ok", "started", "start", "ret", "trades", "diff", "against",
+                                                  "fast", "mdd", "each"}
+
+
+CURVE = [["2026-12-22", 1e7], ["2026-12-23", 1.01e7], ["2026-12-24", 1.034e7], ["2026-12-25", 1.02e7]]
+
+
+def _row(key, against="비트코인 그냥 보유", **more):
+    return {"key": key, "name": key, "control": False, "ok": True, "started": True, "against": against, **more}
+
+
+def test_curve_is_rates_on_shared_days_only():
+    items = {"s31": {"name": "#31", "curve": CURVE}, "c": {"name": "비트코인 그냥 보유", "curve": [["2026-12-22", 2e6], ["2026-12-24", 1e6], ["2026-12-25", 3e6]]}}
+    pts = share.public_curve(_row("s31"), {}, items)
+    assert [p[0] for p in pts] == ["2026-12-22", "2026-12-24", "2026-12-25"]
+    assert [round(p[1], 4) for p in pts] == [0, 0.034, 0.02] and [round(p[2], 4) for p in pts] == [0, -0.5, 0.5]
+    fast = {"s17": {"capital": 1e7, "curve": [[1_798_200_000, -1e5], [1_798_300_000, -2e5]]}}
+    assert [round(p[1], 4) for p in share.public_curve(_row("s17", None), fast, {})] == [-0.01, -0.02]
+
+
+def test_judgement_curve_and_hidden_strategy_are_never_drawn(data, tmp_path):
+    items = {k: {"name": k, "curve": CURVE} for k in ("s31", "s33", "s36")}
+    assert share.public_curve(_row("s31", "s33"), {}, items) and not share.public_curve(_row("s33", "s31"), {}, items) and not share.public_curve(_row("s36", "s31"), {}, items)
+    write_json(tmp_path / "slow.json", {"updated": 1_798_200_000.0, "items": {k: {**_item(k, "#" + k, controls=["c_btc2"]), "curve": CURVE} for k in items}
+                                        | {"c_btc2": {**_item("c_btc2", "비트코인 그냥 보유", kind="control"), "curve": CURVE}}})
+    html = share.page(data, now=1_798_200_100.0)[0].decode()
+    assert html.count("<figure>") == 1 and "그래프는 보여 주지 않아요" in html and "#s36" not in html
+    assert html.count("가장 크게 떨어졌을 때") == 1  # 사람 판단이 섞인 것은 최대 하락도 안 보인다
+
+
+def test_idle_strategies_are_one_line_without_chart(data, tmp_path):
+    write_json(tmp_path / "slow.json", {"updated": 1_798_200_000.0, "items": {
+        "s29": {**_item("s29", "#29 바닥", ret=0.0, controls=["c_btc2"], trades=0), "curve": [[d, 1e7] for d, _ in CURVE]},
+        "c_btc2": {**_item("c_btc2", "비트코인 그냥 보유", kind="control", ret=0.02), "curve": CURVE}}})
+    html = share.page(data, now=1_798_200_100.0)[0].decode()
+    assert "<figure>" not in html and "아직 사지 않고 기다리는 전략" in html and "쉬는 동안 비트코인 그냥 보유보다 <b>−2.0%p</b>" in html
+
+
+def test_chart_scale_keeps_start_line_and_does_not_exaggerate():
+    lo, hi, ticks = share._scale([0.0, 0.001, -0.002])
+    assert lo < 0 < hi and hi - lo >= 0.02 and 0 in ticks  # 0.2% 움직임이 화면 가득 커 보이지 않게
+    for v in ([-0.34, 0.03], [0.0, 0.055], [3.2, -0.5]):
+        lo, hi, ticks = share._scale(v)
+        assert lo < min(v) and hi > max(v) and 2 <= len(ticks) <= 5 and any(abs(t) < 1e-9 for t in ticks)
+
+
+def test_fixed_text_matches_the_record():
+    doc = (Path(__file__).parents[1] / "docs" / "experiments.md").read_text(encoding="utf-8")
+    numbers = [p[0] for p in PAST]
+    assert numbers == sorted(set(numbers)) and {p[3] for p in PAST} <= set(share.VERDICT)
+    for n in numbers:
+        assert re.search(rf"^#+ #{n} ", doc, re.M) or (24 <= n <= 27 and "### #24~#27" in doc), n
+    assert f"{TRIES}번째" in doc and f"{TRIES + 1}번째" not in doc, "새 시도를 등록했으면 share_text.TRIES(와 판정이 났으면 PAST)도 고칠 것"
+    assert not set(numbers) & {int(k[1:]) for k in slow.SPECS if k[1:].isdigit()}  # 아직 도는 것은 지난 시험이 아니다
+
+
+def test_plan_drops_past_days():
+    html = share._plan(date(2027, 3, 24))
+    assert "2027년 3월 23일" not in html and "2027년 6월 23일" in html and share._plan(date(2028, 1, 1)) == ""
 
 
 def test_page_is_rebuilt_only_every_ten_minutes(data, monkeypatch):
