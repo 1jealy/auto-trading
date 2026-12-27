@@ -22,6 +22,16 @@ SLOW_PATH = DATA_DIR / "slow.json"
 COINS_PATH = DATA_DIR / "coins10.json"  # #33 화면 그래프용
 KST = 9 * 3600
 OFFICIAL_SOURCE = "okx_swap"  # 2026-11-15 시작 전 바이낸스 선물에서 변경 (docs/experiments.md)
+# 밖에서 읽기 전용으로 볼 수 있는 표와 칸(/api/paper/table). 쓰는 기능은 없다
+TABLES = {
+    "decisions": "key, day, weights, first_seen",
+    "overrides": "t, key, coin, action, reason",
+    "refills": "key, source, t, amount",
+    "uptime": "start, last, source",
+    "skips": "key, coin, source, t, why, move, lag",
+    "ipo": 'name, sub, "end", pick, offer, top, lock, mid, decided, late, listed, open, shares',
+    "news_answers": "link, code, positive_new, strength, reason, signal, why_not, t_answer",
+}
 EVENT_BUCKET = 60.0  # #21 은 신호가 끊임없이 이어져 이어 붙이기로는 사건이 안 나뉘므로, 신호 시각을 60초 칸으로 나눠 센다
 EVENT_GAP = 60.0  # 신호가 이 초 안에 이어지면 한 사건으로 묶는다(동시에 움직인 코인을 따로 세지 않게)
 
@@ -262,6 +272,13 @@ class Store:
     def _rows(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self.lock:
             return self.db.execute(sql, args).fetchall()
+
+    def table(self, name: str, after: int = 0, limit: int = 200) -> list[dict] | None:
+        """정해 둔 표(TABLES)를 rowid 순서로. 다음 쪽은 마지막 rid 를 after 로 넘긴다. 없는 표면 None."""
+        if name not in TABLES:
+            return None
+        return [dict(r) for r in self._rows(f"SELECT rowid AS rid, {TABLES[name]} FROM {name} WHERE rowid>? ORDER BY rowid LIMIT ?",
+                                            (after, max(1, min(int(limit), 500))))]
 
     def last_id(self, table: str) -> int:
         """표에 새 기록이 있는지 빨리 보는 값."""

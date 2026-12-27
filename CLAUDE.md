@@ -83,6 +83,9 @@
 - **서버가 작다(메모리 1GB, 약한 CPU).** 화면 요약은 2초마다 불리므로 `build_summary`에 무거운 계산을 그대로 넣지 말고 `view.cached`를 쓸 것.
   차익 관찰을 끈 것도 이 때문이다(호가 1초 1,700건). 다시 켠다면 코인 수부터 줄이고, `server.py`가 하던 대로 별도 프로그램(`obs_arbitrage.py serve`, 낮은 우선순위)으로 띄울 것.
   웹소켓처럼 쌓이는 시세를 쓸 때는 읽은 시각이 아니라 **거래소가 보낸 시각**으로 낡았는지 볼 것(`arb.is_late`).
+- **밖에서 서버 기록 읽기**: `COIN_SERVER_URL=https://… python scripts/server_view.py`(준비 `deploy/remote_read.sh`, 안내 `docs/server_setup.md`). 읽기 전용 열쇠로 `server.py`의 `READ_PATHS`(GET)만 열린다:
+  여기에 쓰는 기능·계좌·화면을 더하지 말 것. 열쇠는 환경의 비밀 보관함에만, 서버에는 해시(`crypto_live/.readkey`)만 둔다. **주소와 열쇠를 공개 저장소에 적지 않는다**(테스트가 막음).
+  서버 기록을 사용자에게 알릴 때 #36 성적은 먼저 말하지 않는다(#33 판단에 영향을 주지 않기로 등록).
 - **실전 주문 기능과 주문용 API 키는 붙이지 않는다**(전부 모의). `.claude/settings.json`이 `.env`·토큰·PIN 파일 읽기를 막는다.
 
 ## 반드시 지킬 규칙

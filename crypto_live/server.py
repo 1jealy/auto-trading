@@ -16,6 +16,8 @@
 - /api/paper/*: 모의 투자 기록(data/paper/)을 읽어 보여 준다. --engine 을 붙이면 모의 투자 엔진(src/autotrade/paper)도
   이 창 안에서 함께 돈다. 엔진은 공개 시세만 읽고 주문은 내지 않는다.
 - /share: 구경용 성적표(src/autotrade/paper/share.py). **접속 코드 없이 누구나 볼 수 있는 유일한 기록 화면**이라 읽기만 되고, 고른 항목만 나온다.
+- 읽기 전용 열쇠(deploy/remote_read.sh 가 만듦): `Authorization: Bearer 열쇠` 를 붙이면 접속 코드 없이 **모의 투자 기록 조회만** 된다(READ_PATHS).
+  화면·계좌·시세 중계·'내 판단' 저장·로그인은 열리지 않는다. 서버에는 열쇠가 아니라 되돌릴 수 없는 값만 둔다(.readkey).
 - --arb: 국내 거래소 차익 관찰(scripts/obs_arbitrage.py)도 함께 돌리고 /arb 에서 결과를 보여 준다(접속 코드 필요).
   **2026-12-25부터 꺼 둠**: ARB_ON=False 면 --arb 를 붙여도 켜지 않는다(작은 서버가 호가를 못 따라가 밀린 가격을 비교했음).
 """
@@ -48,6 +50,7 @@ STATIC = HERE / "static"
 ACCOUNT_FILES = [HERE / "account.json", STATIC / "mock_account.json"]
 PIN_FILE = HERE / ".pin"
 SESSION_FILE = HERE / ".sessions.json"  # 로그인 유지용(토큰 자체가 아니라 되돌릴 수 없는 값만)
+READ_KEY_FILE = HERE / ".readkey"  # 읽기 전용 열쇠의 sha256. 요청마다 읽으므로 바꾸거나 지우면 바로 적용된다
 
 # 실행할 때 main() 에서 정해진다 (불러오기만 할 때는 이 컴퓨터 전용 기본값)
 LAN = False
@@ -63,6 +66,7 @@ SESSION_COOKIE = "cl_session"
 SESSION_DAYS = 30
 OPEN_PATHS = {"/login", "/login.html", "/styles.css", "/manifest.webmanifest"}
 OPEN_PREFIXES = ("/icons/",)
+READ_PATHS = {f"/api/paper/{x}" for x in ("summary", "coins", "ipo", "tape", "trades", "trade", "table", "health")}  # 열쇠로 열리는 전부(GET)
 
 
 def load_pin(length: int = 6) -> str:
@@ -203,9 +207,19 @@ class Handler(SimpleHTTPRequestHandler):
             exp = SESSIONS.get(session_key(token.value), 0)
         return exp > time.time()
 
+    def _read_key_ok(self) -> bool:
+        kind, _, key = (self.headers.get("Authorization") or "").partition(" ")
+        if kind.lower() != "bearer" or not key.strip():
+            return False
+        try:
+            saved = READ_KEY_FILE.read_text(encoding="utf-8").strip()
+        except (OSError, ValueError):
+            return False
+        return len(saved) == 64 and hmac.compare_digest(hashlib.sha256(key.strip().encode("utf-8", "replace")).hexdigest(), saved)
+
     def _guard(self, path: str) -> bool:
         """잠금 통과면 True. 아니면 로그인으로 보내고 False."""
-        if self._authed() or path in OPEN_PATHS or path.startswith(OPEN_PREFIXES):
+        if self._authed() or path in OPEN_PATHS or path.startswith(OPEN_PREFIXES) or (path in READ_PATHS and self._read_key_ok()):
             return True
         if path.startswith("/api/"):
             self._json(HTTPStatus.UNAUTHORIZED, {"error": "PIN 입력이 필요합니다"})
@@ -385,6 +399,17 @@ class Handler(SimpleHTTPRequestHandler):
                 limit = int(q["limit"]) if q.get("limit", "").isdigit() else 50
                 source = q.get("source") if re.fullmatch(r"[a-z_]{1,20}", q.get("source", "")) else None
                 return self._json(HTTPStatus.OK, {"trades": store.trades(key, source, limit, before)})
+            if what == "table":  # 기록 표를 그대로, 오래된 것부터 (정해 둔 표와 칸만)
+                after = int(q["after"]) if re.fullmatch(r"\d{1,15}", q.get("after", "")) else 0
+                limit = int(q["limit"]) if re.fullmatch(r"\d{1,6}", q.get("limit", "")) else 200
+                rows = store.table(q.get("name", ""), after, limit)
+                if rows is None:
+                    return self._json(HTTPStatus.NOT_FOUND, {"error": "그런 표가 없습니다"})
+                return self._json(HTTPStatus.OK, {"rows": rows, "next": rows[-1]["rid"] if rows else None})
+            if what == "health":
+                from autotrade.paper.health import health
+
+                return self._json(HTTPStatus.OK, health(store))
             if what == "trade" and q.get("id", "").isdigit():
                 tr = store.trade(int(q["id"]))
                 if tr is None:

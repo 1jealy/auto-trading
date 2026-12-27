@@ -65,13 +65,7 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
   로그인도 유지됩니다. 제대로 켜지지 않으면 이전 코드로 되돌립니다. `main`의 코드가 그대로 실행되므로 GitHub 2단계 인증을 켜 두세요.
   서비스 설정 자체(`install.sh` 안의 내용)가 바뀐 경우에만 `install.sh`를 직접 다시 실행해야 합니다.
 - **주소는 터널이 다시 시작될 때(서버 재부팅 등) 바뀝니다.** 그때 `status.sh`로 새 주소를 확인하세요.
-  **주소를 고정하려면(무료)** Tailscale Funnel 을 한 번 켜 둡니다. 재부팅·재설치 뒤에도 주소가 그대로입니다.
-  ```bash
-  curl -fsSL https://tailscale.com/install.sh | sh
-  sudo tailscale up                    # 나오는 링크에서 로그인
-  sudo tailscale funnel --bg 8765      # https://서버이름.….ts.net 주소가 나온다
-  ```
-  Tailscale 사이트의 기기 목록에서 이 서버의 **Disable key expiry** 도 눌러 둡니다(안 하면 몇 달 뒤 로그인이 풀림).
+  바뀌지 않는 주소(무료)는 아래 '밖에서 기록 읽기'에서 함께 만들어집니다.
 - 접속 코드를 바꾸면 모든 기기의 로그인이 풀립니다. 바꾸려면 `rm ~/auto-trading/crypto_live/.pin && sudo systemctl restart coin-monitor` 뒤 `status.sh`.
 - 기록(`data/paper/`)은 그 서버에만 있습니다. 가끔 백업하세요.
 
@@ -103,6 +97,32 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
 **안 해도 되는 선택:** '한 사람이 번 돈'(실제로 받은 주식 수 기준)까지 보려면, 위와 같은 방법으로 `.env`에 `DART_API_KEY=내DART키` 한 줄을 넣고
 `sudo systemctl restart coin-monitor`. 키는 채팅·커밋에 붙여 넣지 마세요.
 
+## 밖에서 기록 읽기 (고정 주소 + 읽기 전용 열쇠)
+
+Claude 작업 공간처럼 서버 밖에 있는 곳에서 그 순간의 모의 투자 기록을 읽게 합니다. 바뀌지 않는 접속 주소도 같이 생깁니다.
+
+1. **서버에서** 아래 한 줄을 실행합니다. 중간에 나오는 링크를 열어 Tailscale 에 로그인하고(개인·비상업용 무료), Funnel 사용을 허용합니다.
+   ```bash
+   bash ~/auto-trading/deploy/remote_read.sh
+   ```
+   끝나면 **고정 주소**(`https://box-….ts.net/paper.html`)와 **읽기 열쇠**가 나옵니다. 열쇠는 이때 한 번만 보입니다.
+2. [Tailscale 기기 목록](https://login.tailscale.com/admin/machines)에서 이 서버의 **⋯ → Disable key expiry** 를 누릅니다(누르지 않으면 180일 뒤 주소가 닫힘).
+3. 읽는 쪽 환경의 **비밀 보관함(Network secrets)** 에 열쇠를 저장합니다: 주소는 위 고정 주소의 이름, 방식은 Bearer. Claude 작업 공간이면 Claude 가 입력 창을 띄웁니다.
+   **열쇠는 채팅·커밋에 붙여 넣지 않습니다.** 주소는 채팅에 알려도 되지만 공개 저장소에는 적지 않습니다.
+4. 읽기: `COIN_SERVER_URL=https://… python scripts/server_view.py`
+
+| 하고 싶은 것 | 명령 (서버에서) |
+|---|---|
+| 열쇠 바꾸기(새어 나갔거나 잃어버렸을 때) | `bash ~/auto-trading/deploy/remote_read.sh key` |
+| 열쇠 없애기 | `bash ~/auto-trading/deploy/remote_read.sh off` |
+| 고정 주소 닫기 | `sudo tailscale funnel reset` |
+| 옛 임시 주소 끄기(메모리 절약, 고정 주소가 잘 될 때만) | `sudo systemctl disable --now coin-tunnel` |
+
+- **열쇠로 되는 것:** 모의 투자 기록과 서버 상태(메모리·디스크·코드 버전) 조회. **안 되는 것:** 화면 열기, 계좌, '내 판단' 저장, 그 밖의 모든 변경.
+- 서버에는 열쇠가 아니라 되돌릴 수 없는 값만 저장합니다(`crypto_live/.readkey`). 바꾸거나 없애면 다시 켜지 않아도 바로 적용됩니다.
+- 고정 주소도 사람이 열면 지금처럼 12자리 접속 코드를 묻습니다. 밖에 여는 것은 화면 서버 하나뿐입니다.
+- Tailscale Funnel 은 아직 시험판(beta)이고 전송 속도 제한이 있습니다. 안 되면 옛 임시 주소를 그대로 쓰면 됩니다.
+
 ## 차익 관찰 (/arb) — 꺼 둠
 
 2026-12-25에 껐습니다. 호가가 서버가 처리할 수 있는 양의 세 배쯤 들어와서, 밀린 옛 가격을 비교하고 있었습니다(`docs/experiments.md`의 '서버 차익 관찰을 끔').
@@ -122,7 +142,7 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
 
 ## 보안
 
-- 화면 서버는 `--public` 모드로 돌아갑니다: 서버 안(127.0.0.1)에서만 듣고, **구경용 `/share` 말고는 모든 접속에 12자리 접속 코드**를 묻고,
+- 화면 서버는 `--public` 모드로 돌아갑니다: 서버 안(127.0.0.1)에서만 듣고, **공개 화면 `/share` 말고는 모든 접속에 12자리 접속 코드**를 묻고(읽기 전용 열쇠는 기록 조회만),
   8번 틀리면 5분 잠그며, 로그인 쿠키는 HTTPS 에서만 보냅니다.
 - 보이는 것은 가짜 돈 모의 투자 기록과 공개 시세뿐이고, 서버에는 거래소 키가 없습니다.
 - **실제 계좌를 연결할 때는 이 방식을 쓰지 않습니다**(README의 원칙 그대로).
