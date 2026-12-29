@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-TRIES = 58  # 지금까지의 시도 횟수(docs/experiments.md 의 누적). 후보를 여럿 돌리면 그만큼 센다
+TRIES = 59  # 지금까지의 시도 횟수(docs/experiments.md 의 누적). 후보를 여럿 돌리면 그만큼 센다
 
 ABOUT = {
     "s12": "ETF 5개를 변동성이 낮을수록 많이 배분. 주식 하락 추세에서는 단기채권으로 이동.",

@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from pathlib import Path
 
@@ -13,24 +12,12 @@ import numpy as np
 import pandas as pd
 import requests
 
+from autotrade.trend_call import option_price
+
 START, END, DAYS, ROLL = "2021-03-24", "2026-11-30", 90, 30
-CARRY, SIDE = 0.05, 0.0005            # 선물 웃돈(연), 선물 한쪽 비용
+SIDE = 0.0005                         # 선물 한쪽 비용
 FEE_IN, FEE_OUT = 0.0003, 0.00015     # 옵션 수수료(비트코인 값 기준)
 FUNDING = Path(__file__).resolve().parents[1] / "data" / "cache" / "exp37" / "funding.pkl"
-
-
-def _n(x: float) -> float:
-    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
-
-
-def option_price(s: float, k: float, days: float, vol: float, call: bool = True, carry: float = CARRY) -> float:
-    """블랙-숄즈(선물 기준). vol 은 0.6 = 60%."""
-    t = days / 365
-    f, sd = s * math.exp(carry * t), vol * math.sqrt(t)
-    d = math.log(f / k) / sd + sd / 2
-    disc = math.exp(-carry * t)
-    c = disc * (f * _n(d) - k * _n(d - sd))
-    return c if call else c - disc * (f - k)
 
 
 def _get(name: str, **q) -> dict:
