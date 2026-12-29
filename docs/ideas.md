@@ -58,7 +58,7 @@
 - **1번에서 새로 생긴 점:** 2026-12-09 이사회 결의부터 되팔 값을 시장 가격만이 아니라 자산·수익 가치까지 보고 정하도록 법이 바뀌었다. 자산보다 싼 회사는 되팔 값이 주가보다 높게 나올 수 있어 앞으로가 과거와 다를 수 있다.
 - 출처: 되팔 권리 [자본시장법 165조의5](https://casenote.kr/법령/자본시장과_금융투자업에_관한_법률/제165조의5)·[법률신문](https://www.lawtimes.co.kr/news/articleViewAmp.html?idxno=231578) (다음 영업일 문구와 한도는 DART 공시에서 직접 확인) · 옵션 [CryptoBriefing](https://cryptobriefing.com/bitcoin-options-calmest-year-deribit-dvol/)·[CryptoQuant](https://cryptoquant.com/insights/quicktake/6ad17a06a30b2764be042a93-Bitcoin-Options-Priced-More-Volatility-Than-Delivered-on-736-of-Days-Over-Four-Y) · 공개매수 [IB토마토](https://newstomato.com/ReadNews.aspx?no=1287864) · 환매청구권 [데일리팜](https://dailypharm.com/user/news/337281) · 공모 일정 [glasswallet](https://glasswallet.com/blog/2027-01-ipo-schedule) · 주식 선물 [아시아경제](https://view.asiae.co.kr/article/2026060415040263102) · 스팩 [다음](https://v.daum.net/v/20251014100150978)·[아시아경제](https://view.asiae.co.kr/article/2026061813430809214).
 
-### 수익률이 높은 쪽으로 다시 고른 후보 (2026-12-25, 관찰 결과를 본 뒤 만듦, 아직 등록 안 함)
+### 수익률이 높은 쪽으로 다시 고른 후보 (2026-12-25, 관찰 결과를 본 뒤 만듦 → #42로 시험, 탈락)
 
 **오르는 흐름에서만 사는 복권** — 비트코인이 60일 평균 위일 때만, 30일 안에 15% 넘게 오르면 버는 콜옵션을 계좌의 10%어치 산다. 아니면 현금.
 
