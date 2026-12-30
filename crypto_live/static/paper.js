@@ -784,13 +784,33 @@ const VIEWS = {
 function openMore(on) {
   $("more").toggleAttribute("data-open", on);
   $("more-btn").setAttribute("aria-expanded", String(on));
+  if (on) $("views").removeAttribute("data-min");
 }
 /** 고른 탭 뒤의 둥근 판을 옮긴다. 고른 탭이 '더보기' 안에 있으면 '더보기' 뒤로. */
-function movePill() {
+function movePill(still = false) {
   const wide = getComputedStyle($("more-btn")).display === "none";
   const cur = $("views").querySelector("[aria-current]"), el = !wide && $("more").contains(cur) ? $("more-btn") : cur;
-  $("dock-pill").style.setProperty("--x", `${el.offsetLeft}px`);
-  $("dock-pill").style.setProperty("--w", `${el.offsetWidth}px`);
+  const nav = $("views"), l = el.offsetLeft, was = parseFloat(nav.style.getPropertyValue("--l"));
+  nav.toggleAttribute("data-still", still || Number.isNaN(was));
+  if (l !== was) nav.dataset.dir = l < was ? "left" : "right";
+  nav.style.setProperty("--l", `${l}px`);
+  nav.style.setProperty("--r", `${nav.clientWidth - l - el.offsetWidth}px`);
+}
+/** 폰: 내려 읽으면 탭바를 줄이고, 올리거나 맨 위·맨 아래면 다시 키운다. */
+let lastY = 0;
+function onScroll() {
+  const y = Math.max(0, scrollY), end = innerHeight + y >= document.documentElement.scrollHeight - 40;
+  if (Math.abs(y - lastY) < 8 && y > 80 && !end) return;
+  $("views").toggleAttribute("data-min", y > lastY && y > 80 && !end && !$("more").hasAttribute("data-open"));
+  lastY = y;
+}
+let lensTimer = 0;
+/** 크기가 바뀌는 동안은 굴절을 끄고, 멈추면 새 크기로 다시 만든다. */
+function onDockResize() {
+  movePill(true);
+  $("views").removeAttribute("data-lens");
+  clearTimeout(lensTimer);
+  lensTimer = setTimeout(makeLens, 160);
 }
 /** 유리 가장자리 굴절. backdrop-filter 에 SVG 필터를 쓸 수 있는 크롬 계열에서만 켜고, 나머지는 흐림 효과만 쓴다. */
 function makeLens() {
@@ -856,7 +876,16 @@ async function init() {
   $("more").addEventListener("click", (e) => { if (e.target.closest("a")) openMore(false); });
   document.addEventListener("click", (e) => { if (!$("views").contains(e.target)) openMore(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("more").hasAttribute("data-open")) { openMore(false); $("more-btn").focus(); } });
-  new ResizeObserver(() => { movePill(); makeLens(); }).observe($("views"));
+  new ResizeObserver(onDockResize).observe($("views"));
+  addEventListener("scroll", onScroll, { passive: true });
+  const nav = $("views"), lift = () => nav.removeAttribute("data-press");
+  nav.addEventListener("pointerdown", (e) => {
+    const r = nav.getBoundingClientRect();
+    nav.style.setProperty("--gx", `${e.clientX - r.left}px`);
+    nav.style.setProperty("--gy", `${e.clientY - r.top}px`);
+    nav.setAttribute("data-press", "");
+  });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((t) => addEventListener(t, lift));
   $("scalp-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) location.hash = `#scalp/${b.dataset.key}`; });
   $("coin-list").addEventListener("click", (e) => { const b = e.target.closest(".coin-row"); if (b) { S.coin = b.dataset.coin; store.set("coin", S.coin); renderJudge(S.data); } });
   const setRange = () => $("range").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.n === S.range)));

@@ -531,38 +531,91 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 
 /* 화면 고르기 */
 .view[hidden], .wrap[hidden] { display: none; }
-/* 하단 탭바. 유리 질감은 떠 있는 이동 메뉴에만 쓰고, 숫자가 있는 카드는 불투명하게 둔다. */
-.paper { --glass: rgba(252, 252, 251, 0.60); --glass-solid: #fcfcfb; --glass-hi: rgba(255, 255, 255, 0.95); --glass-lo: rgba(255, 255, 255, 0.35); --glass-pill: rgba(11, 11, 11, 0.09); --glass-shadow: 0 8px 28px rgba(11, 11, 11, 0.16), 0 1px 3px rgba(11, 11, 11, 0.10); scroll-padding-bottom: 110px; }
-:root[data-theme="dark"] .paper { --glass: rgba(34, 34, 32, 0.58); --glass-solid: #232321; --glass-hi: rgba(255, 255, 255, 0.34); --glass-lo: rgba(255, 255, 255, 0.08); --glass-pill: rgba(255, 255, 255, 0.15); --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.55); }
-.dock { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; display: flex; padding: 5px; border-radius: 34px; }
-.dock::before, .dock-more::before { content: ""; position: absolute; inset: 0; z-index: -2; border-radius: inherit; background: var(--glass-solid); box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-lo), inset 0 -1px 1px var(--glass-lo); }
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .dock::before, .dock-more::before { background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(1.8); backdrop-filter: blur(14px) saturate(1.8); }
-  .dock[data-lens]::before { backdrop-filter: url(#lens) blur(5px) saturate(1.8); }  /* 가장자리 굴절: 크롬 계열만 */
+/* ── 리퀴드 글라스 ──
+   유리는 떠 있는 조작부(위 막대의 상태·버튼, 하단 탭바, 더보기)에만 쓰고, 숫자 카드는 불투명하게 둔다. 유리 위에 유리를 겹치지 않는다.
+   층: 불투명 바탕 → 흐림(모든 최신 브라우저) → 가장자리 굴절(크롬 계열만, paper.js makeLens). */
+.paper {
+  --glass: rgba(252, 252, 251, 0.58); --glass-solid: #fcfcfb; --glass-pill: rgba(11, 11, 11, 0.085);
+  --rim: linear-gradient(155deg, #fff 0%, rgba(255, 255, 255, 0.55) 22%, rgba(11, 11, 11, 0.07) 50%, rgba(255, 255, 255, 0.5) 78%, #fff 100%);
+  --glass-shadow: 0 10px 30px rgba(11, 11, 11, 0.14), 0 2px 6px rgba(11, 11, 11, 0.07);
+  --glow: rgba(255, 255, 255, 0.95);
+  --spring: cubic-bezier(0.22, 1.15, 0.36, 1);
+  --radius: 20px;
+  scroll-padding: 72px 0 110px;
 }
-.dock a, .dock button { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 76px; height: 54px; padding: 0 8px; border: 0; border-radius: 28px; background: none; font: inherit; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--ink-2); text-decoration: none; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.dock svg { width: 23px; height: 23px; }
+:root[data-theme="dark"] .paper {
+  --glass: rgba(36, 36, 34, 0.56); --glass-solid: #242422; --glass-pill: rgba(255, 255, 255, 0.15);
+  --rim: linear-gradient(155deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.16) 24%, rgba(255, 255, 255, 0.05) 50%, rgba(255, 255, 255, 0.12) 78%, rgba(255, 255, 255, 0.38) 100%);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --glow: rgba(255, 255, 255, 0.22);
+}
+/* 유리판(::before)과 빛나는 테두리(::after) */
+.glass::before, .glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.glass::before { z-index: -2; background: var(--glass-solid); box-shadow: var(--glass-shadow); }
+.glass::after { padding: 1px; background: var(--rim); -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass::before { background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.9); backdrop-filter: blur(16px) saturate(1.9); }
+  .dock[data-lens]::before { backdrop-filter: url(#lens) blur(4px) saturate(1.9); }
+}
+
+/* 위 막대: 상자 대신 내용이 서서히 묻히는 가장자리 */
+.paper .bar { position: sticky; flex-wrap: nowrap; padding: max(10px, env(safe-area-inset-top)) 24px 10px; background: none; border: 0; pointer-events: none; }
+.paper .bar > * { pointer-events: auto; }
+.paper .bar::before, .paper::after { content: ""; position: absolute; z-index: -1; inset: 0 0 -14px; background: var(--page); -webkit-mask: linear-gradient(#000 55%, transparent); mask: linear-gradient(#000 55%, transparent); pointer-events: none; }
+.paper::after { position: fixed; z-index: 5; inset: auto 0 0; height: calc(84px + env(safe-area-inset-bottom)); opacity: 0.86; -webkit-mask: linear-gradient(transparent, #000); mask: linear-gradient(transparent, #000); }
+.paper .status, .paper .icon-btn { position: relative; isolation: isolate; height: 40px; border: 0; border-radius: 20px; background: none; }
+.paper .status { padding: 0 14px; }
+.paper .icon-btn { width: 40px; transition: transform 0.3s var(--spring); }
+.paper .icon-btn:active { transform: scale(0.92); }
+
+/* 하단 탭바 */
+.dock { --h: 54px; position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; display: flex; padding: 5px; border-radius: 32px; transition: width 0.42s var(--spring); }
+.dock a, .dock button { position: relative; display: grid; justify-items: center; align-content: center; min-width: 78px; height: var(--h); padding: 0 8px; border: 0; border-radius: 27px; background: none; font: inherit; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--ink-2); text-decoration: none; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: height 0.42s var(--spring), color 0.16s ease-out; }
+.dock svg { width: 23px; height: 23px; transition: transform 0.35s var(--spring); }
+.dock span:not(.dock-pill) { height: 15px; margin-top: 3px; transition: height 0.3s ease-out, margin 0.3s ease-out, opacity 0.16s ease-out; }
 .dock a:hover, .dock button:hover, .dock [aria-current], .dock [data-on] { color: var(--ink); }
+.dock a:active svg, .dock button:active svg { transform: scale(1.16); }
 .dock a:focus-visible, .dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.dock-pill { position: absolute; z-index: -1; top: 5px; left: 0; height: 54px; width: var(--w, 0); transform: translateX(var(--x, 0)); border-radius: 28px; background: var(--glass-pill); box-shadow: inset 0 1px 0 var(--glass-lo); transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+/* 고른 자리의 판: 나아가는 쪽 끝이 먼저 나가고 반대쪽이 따라와 물방울처럼 늘어난다 */
+.dock { --lead: 0.24s cubic-bezier(0.2, 0.8, 0.3, 1); --trail: 0.48s cubic-bezier(0.55, 0, 0.25, 1.12); }
+.dock-pill { position: absolute; z-index: -1; top: 5px; bottom: 5px; left: var(--l, 5px); right: var(--r, 5px); border-radius: 27px; background: var(--glass-pill); transition: left var(--trail), right var(--lead); }
+.dock[data-dir="left"] .dock-pill { transition: left var(--lead), right var(--trail); }
+.dock[data-still] .dock-pill { transition: none; }
+/* 누른 자리에서 번지는 빛 */
+.dock-glow { position: absolute; inset: 0; z-index: -1; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; background: radial-gradient(90px circle at var(--gx, 50%) var(--gy, 50%), var(--glow), transparent); transition: opacity 0.6s ease-out; }
+.dock[data-press] .dock-glow { opacity: 1; transition-duration: 0.08s; }
 .dock-more { display: contents; }
-.dock-more::before { display: none; }
+.dock-more::before, .dock-more::after { display: none; }
 #more-btn { display: none; }
 @media (max-width: 760px) {
+  .paper .bar { padding-left: 16px; padding-right: 16px; }
   .dock { width: min(calc(100% - 24px), 440px); }
   .dock > a, .dock > button { flex: 1 1 0; min-width: 0; padding: 0 2px; }
   #more-btn { display: grid; }
-  .dock-more { position: absolute; right: 0; bottom: calc(100% + 10px); display: grid; min-width: 168px; padding: 6px; border-radius: 24px; }
-  .dock-more:not([data-open]) { display: none; }
-  .dock-more::before { display: block; }
-  .dock-more a { grid-template-columns: 23px 1fr; justify-items: start; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border-radius: 18px; font-size: 15px; }
-  .dock-more a[aria-current] { background: var(--glass-pill); }
+  /* 내려 읽는 동안은 작아지고, 올리면 다시 커진다 */
+  .dock[data-min] { --h: 44px; width: min(calc(100% - 96px), 300px); }
+  .dock[data-min] > a > span, .dock[data-min] > button > span { height: 0; margin-top: 0; opacity: 0; }
+  .dock-more { position: absolute; right: 0; bottom: calc(100% + 10px); display: grid; min-width: 176px; padding: 6px; border-radius: 26px; transform-origin: calc(100% - 36px) calc(100% + 30px); transition: transform 0.36s var(--spring), opacity 0.16s ease-out, visibility 0s; }
+  .dock-more:not([data-open]) { visibility: hidden; opacity: 0; transform: scale(0.4); transition: transform 0.2s ease-in, opacity 0.14s ease-in, visibility 0s 0.2s; }
+  .dock-more::before, .dock-more::after { display: block; }
+  .dock-more a { grid-template-columns: 23px 1fr; justify-items: start; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border-radius: 20px; font-size: 15px; }
+  .dock-more a > span { height: auto !important; margin: 0 !important; }
+  .dock-more a[aria-current], .dock-more a:active { background: var(--glass-pill); }
 }
+
+/* 내용: 유리와 곡률만 맞춘다 */
+.paper .seg { border-radius: 14px; }
+.paper .seg button { border-radius: 11px; }
+.paper .btn, .paper .btn-primary { border-radius: 20px; }
+.paper .audit { border-radius: 24px; }
+.paper .audit::backdrop { background: rgba(0, 0, 0, 0.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .dock::before, .dock-more::before, .dock[data-lens]::before { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--axis); }
+  .glass::before, .dock[data-lens]::before { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass::after { background: var(--axis); }
 }
-@media (prefers-reduced-motion: reduce) { .dock-pill { transition: none; } }
-@media (forced-colors: active) { .dock::before { border: 1px solid CanvasText; } .dock [aria-current], .dock [data-on] { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (prefers-reduced-motion: reduce) { .dock, .dock *, .dock-more, .paper .icon-btn { transition: none !important; } }
+@media (forced-colors: active) { .glass { outline: 1px solid CanvasText; } .dock [aria-current], .dock [data-on] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .paper .foot { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .wrap { word-break: keep-all; overflow-wrap: anywhere; max-width: 1320px; margin: 0 auto; padding: 0 24px 32px; }
 .wrap .card { padding: 20px; }

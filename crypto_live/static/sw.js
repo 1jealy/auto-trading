@@ -2,7 +2,7 @@
  * 화면 파일은 항상 새로 받고, 인터넷이 끊겼을 때만 마지막으로 받은 것을 보여 준다.
  * 모의 투자 기록은 저장하지 않는다.
  */
-const CACHE = "coin-monitor-v23";
+const CACHE = "coin-monitor-v24";
 const SHELL = ["./", "paper.html", "styles.css", "net.js", "coins.js", "chart.js", "paper.js", 
   "manifest.webmanifest", "icons/icon-192.png"];
 
