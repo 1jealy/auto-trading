@@ -251,6 +251,7 @@ def _fake_market(monkeypatch, end="2026-12-27"):
     monkeypatch.setattr(run, "crypto_prices", crypto)
     monkeypatch.setattr(run, "etf_prices", lambda: (_ for _ in ()).throw(RuntimeError("안 씀")))
     monkeypatch.setattr(run, "small_prices", lambda: (_ for _ in ()).throw(RuntimeError("안 씀")))
+    monkeypatch.setattr(run, "rising_prices", lambda feeds: (_ for _ in ()).throw(RuntimeError("안 씀")))  # 빠뜨리면 시험이 진짜 인터넷에 나간다
 
     class F:
         s = None
