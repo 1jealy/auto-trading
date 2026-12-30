@@ -42,6 +42,9 @@ KR_ETF = CostModel(commission=0.00015, sell_tax=0.0, slippage=0.0005)
 KR_LEVERAGED_ETF = CostModel(commission=0.00015, sell_tax=0.0, slippage=0.0010)
 US_ETF = CostModel(commission=0.0010, sell_tax=0.0, slippage=0.0015)
 COIN = CostModel(commission=0.0005, sell_tax=0.0, slippage=0.0010)
+# #44: 상장 직후처럼 호가가 벌어진 때의 작은 코인 선물(왕복 약 0.5%) / #45: 비트코인 선물(왕복 약 0.2%)
+COIN_RUSH = CostModel(commission=0.0005, sell_tax=0.0, slippage=0.0020)
+BTC_PERP = CostModel(commission=0.0005, sell_tax=0.0, slippage=0.0005)
 
 
 # 국내 주식 매도 시 증권거래세(농어촌특별세 포함 합계). 코스피(거래세+농특세 0.15%)와 코스닥 합계가 같다.
