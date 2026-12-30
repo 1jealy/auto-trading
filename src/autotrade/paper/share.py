@@ -495,7 +495,7 @@ th,td{padding:8px}
 .score td:nth-child(n+4)::before,.past td:nth-child(n+3)::before,.fast td:nth-child(3)::before{display:block;font-size:11px;font-weight:400;color:var(--ink-3)}
 .score td:nth-child(4)::before{content:"기준 대비"}.score td:nth-child(5)::before{content:"최대 낙폭"}.score td:nth-child(6)::before{content:"거래"}.score td:nth-child(7)::before{content:"판정일"}
 .score .ctl{gap:0 10px}.score .ctl td:nth-child(5){grid-column:1/-1;font-size:12px;color:var(--ink-2)}.score .ctl td:nth-child(5)::before{display:inline;margin-right:4px}
-.fast td:nth-child(3)::before{content:"거래"}.fast td:nth-child(4)::before{content:"거래당 평균"}.fast td:nth-child(5)::before{content:"판정 시점"}.fast td:nth-child(5){grid-column:3/5}
+.fast td:nth-child(3)::before{content:"거래"}.fast td:nth-child(4)::before{content:"거래당 평균"}.fast td:nth-child(5)::before{content:"판정"}.fast td:nth-child(5){grid-column:3/5}
 .past td:nth-child(3)::before{content:"연평균"}.past td:nth-child(4)::before{content:"비교 대상"}.past td:nth-child(5)::before{content:"최대 낙폭 / 비교"}.past td:nth-child(6)::before{content:"기간"}
 .market tr{grid-template-columns:1fr auto 34px}.market tbody th{grid-column:1/2}.market .big{grid-column:2/4}.market td:nth-child(3)::before{content:"매수 조건 ";color:var(--ink-3)}.market td:nth-child(5){text-align:right}
 }
