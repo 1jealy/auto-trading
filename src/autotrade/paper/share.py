@@ -299,7 +299,7 @@ def _fast(rows: list[dict]) -> str:
     if not rows:
         return ""
     body = [f'<tr>{_name(r)}{_rate_td(r["ret"], "big")}<td>{r["trades"]:,}회</td><td>{"–" if r["each"] is None else _pct2(r["each"])}</td><td>{escape(JUDGE_NOTE.get(r["key"], "–"))}</td></tr>' for r in rows]
-    return f'<section><h2>초 단위 매매 전략</h2>{_table(["이름", "수익률", "거래", "거래당 평균", "판정 시점"], body, "초 단위 전략 성적", "score fast")}</section>'
+    return f'<section><h2>초 단위 매매 전략</h2>{_table(["이름", "수익률", "거래", "거래당 평균", "판정"], body, "초 단위 전략 성적", "score fast")}</section>'
 
 
 def _market(m: dict) -> str:
