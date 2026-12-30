@@ -102,6 +102,18 @@ COLS = ["open_time", "open", "high", "low", "close", "volume"]
 
 
 def read(f: Path) -> pd.DataFrame:
+    """1분봉 CSV 읽기. 한 번 읽은 것은 옆에 parquet 으로 두고 다음부터 그것을 읽는다(값은 같고 훨씬 빠름). 원본 CSV 는 지우지 않는다."""
+    q = f.with_suffix(".parquet")
+    if q.exists() and q.stat().st_mtime_ns >= f.stat().st_mtime_ns:
+        return pd.read_parquet(q)
+    d = _read_csv(f)
+    tmp = q.with_name(f"{q.name}.{threading.get_ident()}.tmp")  # 쓰다 멈춰도 반쪽 파일이 남지 않게
+    d.to_parquet(tmp)
+    tmp.replace(q)
+    return d
+
+
+def _read_csv(f: Path) -> pd.DataFrame:
     d = pd.read_csv(f, header=None, usecols=range(6), names=COLS, dtype=str)
     d = d[d["open_time"].str.isdigit()].astype(float)
     d.index = pd.to_datetime(d.pop("open_time"), unit="ms")
