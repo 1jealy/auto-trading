@@ -91,12 +91,14 @@ def test_correct_pin_gives_session(remote_server):
     assert get(f"{base}/api/server", "cl_session=guessed-token")[0] == 401
 
 
-def test_only_public_quote_paths_are_relayed(remote_server):
+def test_removed_screens_lead_to_paper_and_relay_is_gone(remote_server):
     _, base = remote_server
-    _, headers = login(base, "246810")
-    cookie = headers["Set-Cookie"].split(";")[0]
-    for path in ["/api/upbit/accounts", "/api/upbit/orders", "/api/upbit/withdraws", "/api/coinone/orderbook/btc%3Brm"]:
-        assert get(f"{base}{path}", cookie)[0] == 403, path
+    cookie = login(base, "246810")[1]["Set-Cookie"].split(";")[0]
+    for path in ("/", "/account.html", "/index.html"):  # 옛 즐겨찾기
+        status, headers, _ = get(f"{base}{path}", cookie)
+        assert status == 303 and headers["Location"] == "/paper.html", path
+    for path in ("/api/account", "/api/upbit/ticker?markets=KRW-BTC", "/api/coinone/orderbook/BTC"):
+        assert get(f"{base}{path}", cookie)[0] == 404, path
 
 
 def test_open_redirect_blocked(remote_server):
@@ -189,7 +191,7 @@ def test_screens_are_written_in_a_plain_formal_tone():
     """안쪽 화면도 공개 화면과 같은 말투(명사형 종결·합쇼체)로 쓴다. 서버가 보내는 안내 문장도 같이 본다."""
     files = [*(ROOT / "crypto_live" / "static").glob("*.js"), *(ROOT / "crypto_live" / "static").glob("*.html"),
              ROOT / "crypto_live" / "server.py"]
-    assert len(files) > 8
+    assert len(files) > 7
     for f in files:
         found = [w for w in re.findall(r"[가-힣]+(?:요|죠)(?![가-힣])", f.read_text(encoding="utf-8")) if not w.endswith(("필요", "중요", "주요", "수요", "개요", "소요"))]
         assert not found, (f.name, found)

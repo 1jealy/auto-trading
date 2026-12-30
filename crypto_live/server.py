@@ -1,12 +1,9 @@
-"""코인 시세·계좌 모니터 — 로컬 서버 (파이썬 표준 라이브러리만 사용).
+"""코인 모니터(모의 투자 화면) 서버 (파이썬 표준 라이브러리만 사용).
 
     python crypto_live/server.py              # 이 컴퓨터에서만: http://127.0.0.1:8765
     python crypto_live/server.py 8765 --lan   # 같은 와이파이의 폰·패드에서도 접속 (PIN 필요)
 
 - 화면 파일(static/)을 보여 준다.
-- 브라우저가 직접 부를 수 없는 거래소 주소(브라우저 보안 정책)를 대신 불러 준다.
-  아무 주소나 대신 부르지 않도록 정해 둔 공개 시세 경로만 허용한다.
-- 실시간 체결·호가는 브라우저가 업비트 웹소켓에 직접 연결한다(이 서버를 거치지 않음).
 - --lan 이면 다른 기기는 PIN 을 입력해야 들어올 수 있다. 이 컴퓨터에서 여는 것은 PIN 없이 된다.
 - --public 은 인터넷 서버용(HTTPS 터널 뒤): **모든 접속에 접속 코드를 묻는다**(터널을 거치면 모두 이 컴퓨터에서 온 것처럼
   보이므로 "이 컴퓨터면 통과"를 끈다). 코드는 12자리로 길게 만들고, 쿠키는 HTTPS 에서만 보낸다. 127.0.0.1 에서만 듣는다.
@@ -15,7 +12,7 @@
   이 창 안에서 함께 돈다. 엔진은 공개 시세만 읽고 주문은 내지 않는다.
 - /share: 구경용 성적표(src/autotrade/paper/share.py). **접속 코드 없이 누구나 볼 수 있는 유일한 기록 화면**이라 읽기만 되고, 고른 항목만 나온다.
 - 읽기 전용 열쇠(deploy/remote_read.sh 가 만듦): `Authorization: Bearer 열쇠` 를 붙이면 접속 코드 없이 **모의 투자 기록 조회만** 된다(READ_PATHS).
-  화면·계좌·시세 중계·'내 판단' 저장·로그인은 열리지 않는다. 서버에는 열쇠가 아니라 되돌릴 수 없는 값만 둔다(.readkey).
+  화면·'내 판단' 저장·로그인은 열리지 않는다. 서버에는 열쇠가 아니라 되돌릴 수 없는 값만 둔다(.readkey).
 """
 
 from __future__ import annotations
@@ -50,11 +47,6 @@ READ_KEY_FILE = HERE / ".readkey"  # 읽기 전용 열쇠의 sha256. 요청마�
 LAN = False
 PUBLIC = False
 PORT = 8765
-
-# 허용하는 경로 → 실제 주소. 그 외 요청은 거절한다.
-UPBIT_ALLOWED = re.compile(r"^(candles/minutes/(1|3|5|15|30|60|240)|candles/days|market/all|ticker|orderbook)$")
-UPBIT_PARAMS = {"market", "markets", "count", "to", "isDetails"}
-COINONE_BASE = re.compile(r"^[A-Z0-9]{1,15}$")
 
 SESSION_COOKIE = "cl_session"
 SESSION_DAYS = 30
@@ -240,16 +232,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self._share()
         if not self._guard(path):
             return
-        if path in ("/", "/account.html"):  # 없앤 화면의 옛 즐겨찾기도 여기로
+        if path in ("/", "/account.html", "/index.html"):  # 없앤 화면의 옛 즐겨찾기도 여기로
             return self._redirect("/paper.html")
         if path == "/api/server":
             return self._json(HTTPStatus.OK, {"lan": LAN, "local": self._is_local() and not PUBLIC})
         if path.startswith("/api/paper/"):
             return self._paper(path[len("/api/paper/"):], dict(urllib.parse.parse_qsl(url.query)))
-        if path.startswith("/api/upbit/"):
-            return self._upbit(path[len("/api/upbit/"):], url.query)
-        if path.startswith("/api/coinone/orderbook/"):
-            return self._coinone(path[len("/api/coinone/orderbook/"):])
         if path.startswith("/api/"):
             return self._json(HTTPStatus.NOT_FOUND, {"error": "알 수 없는 요청입니다"})
         return super().do_GET()
@@ -356,33 +344,6 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"모의 투자 기록을 읽지 못했습니다: {e}"})
         return self._json(HTTPStatus.NOT_FOUND, {"error": "알 수 없는 요청입니다"})
-
-    # ── 공개 시세 대신 불러오기 ──
-    def _upbit(self, path: str, query: str):
-        if not UPBIT_ALLOWED.match(path):
-            return self._json(HTTPStatus.FORBIDDEN, {"error": "허용되지 않은 경로입니다"})
-        params = {k: v for k, v in urllib.parse.parse_qsl(query) if k in UPBIT_PARAMS}
-        self._relay(f"https://api.upbit.com/v1/{path}?{urllib.parse.urlencode(params)}")
-
-    def _coinone(self, base: str):
-        if not COINONE_BASE.match(base):
-            return self._json(HTTPStatus.FORBIDDEN, {"error": "허용되지 않은 코인 이름입니다"})
-        self._relay(f"https://api.coinone.co.kr/public/v2/orderbook/KRW/{base}?size=5")
-
-    def _relay(self, target: str):
-        req = urllib.request.Request(target, headers={"Accept": "application/json", "User-Agent": "crypto-live-local"})
-        try:
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                body, status = resp.read(), resp.status
-        except urllib.error.HTTPError as e:
-            body, status = e.read(), e.code
-        except (urllib.error.URLError, TimeoutError) as e:
-            return self._json(HTTPStatus.BAD_GATEWAY, {"error": f"거래소에 연결하지 못했습니다: {e}"})
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
     def _redirect(self, location: str):
         self.send_response(HTTPStatus.SEE_OTHER)

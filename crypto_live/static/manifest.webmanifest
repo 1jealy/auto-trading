@@ -1,7 +1,7 @@
 {
   "name": "코인 모니터",
   "short_name": "코인 모니터",
-  "description": "비트코인 시세와 (모의) 계좌를 실시간으로 보는 앱",
+  "description": "모의 투자 기록을 보는 앱",
   "lang": "ko",
   "start_url": "paper.html",
   "scope": "./",

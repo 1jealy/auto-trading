@@ -13,7 +13,7 @@
 - `scripts/` — 실행 예제
 - `app/` — 결과 보기 앱(Streamlit). `실행.bat` 또는 `.venv/Scripts/python -m streamlit run app/app.py`
 - `src/autotrade/paper/` — 모의 투자(포워드 테스트) 엔진. 공개 시세만 읽고 가짜 체결을 기록한다(주문 기능 없음)
-- `crypto_live/` — 코인 모니터(시세·모의 투자 화면). `코인시세.bat` 이 화면 서버와 모의 투자 엔진을 함께 켠다
+- `crypto_live/` — 코인 모니터(모의 투자 화면. 내 계좌·시세 화면은 2026-12-31 삭제). `코인시세.bat` 이 화면 서버와 모의 투자 엔진을 함께 켠다
 - `src/autotrade/lots.py` — #22(탈락)·#23(통과, 약함) 덩이 매수·익절·손절·추적 손절 계산(백테스트). `scripts/exp23_adaptive.py`. 자료는 `scripts/exp22_lots.py` 가 `data/cache/exp22/`에 받는다
 - `src/autotrade/arb.py`·`scripts/obs_arbitrage.py` — 국내 거래소 차익 틈 관찰·모의 체결(웹소켓, 주문 없음, 컴퓨터에서 직접 돌리는 것만). `python scripts/obs_arbitrage.py run --minutes 60`. 서버 관찰과 `/arb` 화면은 2026-12-31에 삭제: 작은 서버가 호가를 못 따라가 서버의 `arb.db` 기록은 판단에 쓰지 않는다
 - `src/autotrade/public_rules.py`·`scripts/exp24_public.py` — #24~#27 공개 자동매매 규칙 4개(변동성 돌파 등) 검증, 넷 다 탈락
@@ -80,7 +80,7 @@
   서버 기록이 아니라 공개 시세로 다시 계산한 값이라 **판정에는 쓰지 않는다**. #33·#17·#18·#16·#44는 서버에만 있어 뺀다. OKX 가 펀딩비를 3개월치만 주므로 그 가지의 `funding.csv`에 쌓는다(지우지 말 것).
   못 받은 자료는 그 가지의 `status.json`과 커밋 글에 적힌다. 비밀 키를 넣지 않는다.
 - 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것.
-  말투는 공개 화면과 같이 **명사형 종결이나 합쇼체로 짧게** 쓴다(변동성·최대 낙폭·기준 대비·현금 대기 중·매수/매도). '~해요'를 쓰면 테스트가 막는다. 로그인·계좌·시세 화면도 같다.
+  말투는 공개 화면과 같이 **명사형 종결이나 합쇼체로 짧게** 쓴다(변동성·최대 낙폭·기준 대비·현금 대기 중·매수/매도). '~해요'를 쓰면 테스트가 막는다. 로그인 화면도 같다.
   화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#listing`(#44)·`#news` 로 나뉘고
   보이는 것만 그린다. 이동은 하단 탭바(`.dock`, 폰은 4개+더보기): 유리 질감은 탭바에만 쓰고 숫자 카드는 불투명하게 둔다. 가장자리 굴절(`makeLens`)은 크롬 계열만, 아이폰은 흐림 효과만. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다

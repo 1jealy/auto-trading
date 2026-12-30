@@ -872,8 +872,7 @@ async function init() {
   $("decide").addEventListener("input", (e) => { if (e.target.id === "why") S.draft[S.coin].reason = e.target.value; });
   $("audit-close").addEventListener("click", () => $("audit").close());
   $("audit").addEventListener("click", (e) => { if (e.target === $("audit")) $("audit").close(); });
-  await NET.detect();
-  if (NET.mode !== "server") {
+  if (!(await NET.hasServer())) {
     const note = $("offline-note");
     note.hidden = false;
     note.textContent = "모의 투자 기록은 기록 엔진이 실행 중인 서버나 컴퓨터(코인시세.bat)에서만 표시됩니다.";
