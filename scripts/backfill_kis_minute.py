@@ -35,10 +35,10 @@ SAVE_EVERY = 20
 
 def trading_days(lookback_days: int = 370) -> list[str]:
     """최근 거래일 목록(오늘 제외, 최신순). KODEX 200 일봉 날짜를 달력으로 쓴다."""
-    import FinanceDataReader as fdr
+    from autotrade.data import daily
 
     start = date.today() - timedelta(days=lookback_days)
-    idx = fdr.DataReader("069500", start.isoformat()).index
+    idx = daily("069500", start.isoformat()).index
     days = [d.strftime("%Y%m%d") for d in idx if d.date() < date.today()]
     return sorted(days, reverse=True)
 

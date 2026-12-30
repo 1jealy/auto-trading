@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 from typing import Iterable
 
@@ -65,7 +67,7 @@ def load_prices(
     workers: int = 1,
     skip_errors: bool = False,
 ) -> Prices:
-    """FinanceDataReader 로 일봉을 받아 Prices 로 만든다.
+    """일봉을 받아(daily) Prices 로 만든다.
 
     Args:
         end: 지정하면 CSV 로 캐시한다. None 이면 최신까지 받고 캐시하지 않는다.
@@ -126,6 +128,34 @@ def load_ohlc(ticker: str, start: str, end: str, cache_dir: Path = DEFAULT_CACHE
     return df
 
 
+NAVER_MAX = 3000  # 네이버는 이보다 많은 날을 달라고 하면 거절한다(403, 2026-12-30 확인). FinanceDataReader 는 늘 6000일을 달라고 해서 빈 표가 된다
+
+
+def daily(ticker: str, start: str, end: str | None = None) -> pd.DataFrame:
+    """일봉(Open·High·Low·Close·Volume). 국내 종목은 네이버에서 필요한 날 수만 직접 받고, 나머지는 FinanceDataReader."""
+    if not re.fullmatch(r"\d{4}[0-9A-HJ-NP-TV-Z][0-9KLMN]", ticker):
+        import FinanceDataReader as fdr
+
+        return fdr.DataReader(ticker, start, end)
+    import requests
+
+    first = pd.Timestamp(start)
+    need = len(pd.bdate_range(first, pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None))) + 10
+    r = requests.get("https://fchart.stock.naver.com/sise.nhn", timeout=20,
+                     params={"timeframe": "day", "count": min(need, NAVER_MAX), "requestType": 0, "symbol": ticker})
+    r.raise_for_status()
+    rows = re.findall(r'<item data="(.*?)" />', r.text, re.DOTALL)
+    cols = ["Date", "Open", "High", "Low", "Close", "Volume"]
+    if not rows:
+        return pd.DataFrame(columns=cols[1:])
+    df = pd.read_csv(StringIO("\n".join(rows)), delimiter="|", header=None, names=cols, dtype={"Date": str})
+    df.index = pd.to_datetime(df.pop("Date"), format="%Y%m%d")
+    df = df.sort_index()
+    if len(df) >= NAVER_MAX and df.index[0] > first:  # 앞이 잘린 자료로 조용히 계산하지 않게
+        raise ValueError(f"{ticker}: 네이버는 {NAVER_MAX}거래일까지만 줌({df.index[0]:%Y-%m-%d}부터). {start}부터는 받을 수 없음")
+    return df.loc[start:end]
+
+
 def _load_one(
     ticker: str, start: str, end: str | None, cache_dir: Path, cols: list[str]
 ) -> pd.DataFrame:
@@ -135,9 +165,7 @@ def _load_one(
         if set(cols) <= set(cached.columns):
             return cached[cols]
 
-    import FinanceDataReader as fdr  # 네트워크가 필요한 경우에만 import
-
-    df = fdr.DataReader(ticker, start, end)
+    df = daily(ticker, start, end)
     if df.empty:
         raise ValueError(f"{ticker}: {start}~{end} 데이터가 없습니다")
     keep = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in df.columns]

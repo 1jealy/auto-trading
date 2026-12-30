@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from autotrade.data import Prices, load_prices
+from autotrade.data import Prices, daily, load_prices
 from autotrade.paper import ipo_cal, listing, news, slow
 from autotrade.paper.book import round_trip_cost
 from autotrade.paper.feeds import COINS, SOURCE_NAMES, Feeds, load_universe
@@ -49,11 +49,9 @@ RISE_FROM = slow.START_41 - pd.Timedelta(days=450)  # #41: 200거래일 평균�
 
 
 def rising_prices(feeds: Feeds) -> Prices:
-    """#41 자료: 지수·국내 ETF·QQQ 는 FinanceDataReader, 환율은 야후, 비트코인은 업비트 일봉."""
-    import FinanceDataReader as fdr
-
+    """#41 자료: 지수·QQQ 는 FinanceDataReader, 국내 ETF 는 네이버(data.daily), 환율은 야후, 비트코인은 업비트 일봉."""
     start = RISE_FROM.strftime("%Y-%m-%d")
-    get = {c: fdr.DataReader(c, start) for c in ("KS200", "KQ11", "^NDX", "069500", "229200", "QQQ", "153130")}
+    get = {c: daily(c, start) for c in ("KS200", "KQ11", "^NDX", "069500", "229200", "QQQ", "153130")}
     btc = crypto_prices([slow.BTC], start=RISE_FROM.to_pydatetime(), session=feeds.s)
     b = pd.DataFrame({"Open": btc.open[slow.BTC], "Close": btc.close[slow.BTC]})
     return slow.rising_prices(get["KS200"], get["KQ11"], get["^NDX"], get["069500"], get["229200"], get["QQQ"],

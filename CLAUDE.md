@@ -9,7 +9,7 @@
 - `src/autotrade/engine.py` — 백테스트 엔진(`run_backtest`)
 - `src/autotrade/metrics.py` — 성과 지표(CAGR, 변동성, 샤프, MDD)
 - `src/autotrade/strategies/` — 전략 모듈. `Strategy.target_weights(history)`만 구현하면 된다
-- `tests/` — 엔진 정확성 테스트(미래 참조 금지, 비용 반영, 체결 시점)
+- `tests/` — 엔진 정확성 테스트(미래 참조 금지, 비용 반영, 체결 시점). 시험은 인터넷에 나가지 못한다(`conftest.no_internet`가 막음): 가짜 자료를 쓸 것
 - `scripts/` — 실행 예제
 - `app/` — 결과 보기 앱(Streamlit). `실행.bat` 또는 `.venv/Scripts/python -m streamlit run app/app.py`
 - `src/autotrade/paper/` — 모의 투자(포워드 테스트) 엔진. 공개 시세만 읽고 가짜 체결을 기록한다(주문 기능 없음)
@@ -108,6 +108,8 @@
 
 - FinanceDataReader 데이터: 개별 주식은 액면분할은 보정돼 있지만 **배당은 빠져 있다**(배당락일에 가격이 그만큼 떨어짐).
   국내 ETF는 분배금까지 반영된 가격이다. 개별 주식 전략을 ETF와 비교하면 주식 쪽이 불리하게 나온다.
+- **네이버 일봉은 한 번에 3,000거래일까지만 준다**(2026-12-30부터 넘으면 403). FinanceDataReader 는 늘 6,000일을 달라고 해서 국내 종목이 빈 표가 된다 → 국내 일봉은 `fdr.DataReader`가 아니라 `data.daily`(또는 `load_prices`)로 받을 것.
+  그보다 앞의 자료가 필요하면 이미 받아 둔 캐시를 쓴다(`daily`는 앞이 잘리면 오류를 낸다).
 - 거래정지일에는 직전 종가가 그대로 채워져 들어온다 → 개별 주식은 `load_prices(with_volume=True, drop_no_trade=True)`로 불러올 것.
 - 현재 상장 종목만으로 종목군을 고르면 **생존 편향**이 생긴다 → `autotrade.universe.kospi_universe()`로 상장폐지 종목까지 포함하고,
   `run_backtest(delisted=...)`로 상장폐지를 처리할 것.
