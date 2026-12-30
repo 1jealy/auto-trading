@@ -71,7 +71,6 @@
   **서버는 `main`을 10분마다 확인해 스스로 업데이트한다**(`deploy/auto_update.sh`, 안 켜지면 되돌림) → `main`에 올리면 곧 서버에서 실행되므로
   테스트를 통과한 코드만 올릴 것. `install.sh`의 서비스 설정을 바꾸면 사용자가 서버에서 직접 다시 실행해야 한다.
   서버는 `server.py --public --engine`: 127.0.0.1 에서만 듣고 **모든 접속에 접속 코드**를 묻는다(터널 뒤라 '이 컴퓨터면 통과'를 끔).
-  임시 화면용 허깅페이스 Spaces: `deploy/hf/Dockerfile`(`--host=0.0.0.0`, 코드는 Secret `CRYPTO_LIVE_PIN`). 재시작하면 기록이 지워지므로 정식 기록용은 아님.
 - **공개 화면(`paper/share.py`)은 접속 코드 없이 누구나 본다.** 같은 화면을 두 곳에서 쓴다: 서버의 `/share`와 깃허브 공개 주소 https://1jealy.github.io/auto-trading/.
   글보다 **숫자(표)**를 먼저 보인다. 말투는 **명사형 종결이나 합쇼체로 짧게**(README 도 같다. '~해요'를 쓰면 테스트가 막는다). 보일 항목은 `public_rows`·`public_curve`·`public_daily`(비율만, 금액 없음)·`public_market`(시장 숫자와 사는 기준)·`public_ipo`(개수만)·`public_listing`(#44, 개수·비율만)에서만 고른다:
   보유 종목·회사 이름·내 판단·이유·계좌·뉴스·실시간 단타·오류 내용·#36은 넣지 말 것. 서버는 10분에 한 번만 만들고, 버튼이나 쓰는 기능을 붙이지 않는다.
