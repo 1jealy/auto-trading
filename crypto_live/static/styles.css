@@ -737,13 +737,40 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 .book-snap .bid td:first-child { color: var(--up); }
 
 /* 화면 고르기 */
-.views { position: sticky; top: 61px; z-index: 4; display: flex; gap: 4px; padding: 0 24px; overflow-x: auto; scrollbar-width: none; background: var(--page); border-bottom: 1px solid var(--hair); }
-.views::-webkit-scrollbar { display: none; }
-.views[hidden], .view[hidden], .wrap[hidden] { display: none; }
-.views a { flex: none; padding: 12px 14px 10px; font-size: 15px; font-weight: 600; color: var(--ink-2); text-decoration: none; border-bottom: 2px solid transparent; }
-.views a:hover { color: var(--ink); }
-.views a[aria-current] { color: var(--ink); border-bottom-color: var(--ink); }
-
+.view[hidden], .wrap[hidden] { display: none; }
+/* 하단 탭바. 유리 질감은 떠 있는 이동 메뉴에만 쓰고, 숫자가 있는 카드는 불투명하게 둔다. */
+.paper { --glass: rgba(252, 252, 251, 0.60); --glass-solid: #fcfcfb; --glass-hi: rgba(255, 255, 255, 0.95); --glass-lo: rgba(255, 255, 255, 0.35); --glass-pill: rgba(11, 11, 11, 0.09); --glass-shadow: 0 8px 28px rgba(11, 11, 11, 0.16), 0 1px 3px rgba(11, 11, 11, 0.10); scroll-padding-bottom: 110px; }
+:root[data-theme="dark"] .paper { --glass: rgba(34, 34, 32, 0.58); --glass-solid: #232321; --glass-hi: rgba(255, 255, 255, 0.34); --glass-lo: rgba(255, 255, 255, 0.08); --glass-pill: rgba(255, 255, 255, 0.15); --glass-shadow: 0 10px 32px rgba(0, 0, 0, 0.55); }
+.dock { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; display: flex; padding: 5px; border-radius: 34px; }
+.dock::before, .dock-more::before { content: ""; position: absolute; inset: 0; z-index: -2; border-radius: inherit; background: var(--glass-solid); box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-lo), inset 0 -1px 1px var(--glass-lo); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .dock::before, .dock-more::before { background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(1.8); backdrop-filter: blur(14px) saturate(1.8); }
+  .dock[data-lens]::before { backdrop-filter: url(#lens) blur(5px) saturate(1.8); }  /* 가장자리 굴절: 크롬 계열만 */
+}
+.dock a, .dock button { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 76px; height: 54px; padding: 0 8px; border: 0; border-radius: 28px; background: none; font: inherit; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--ink-2); text-decoration: none; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dock svg { width: 23px; height: 23px; }
+.dock a:hover, .dock button:hover, .dock [aria-current], .dock [data-on] { color: var(--ink); }
+.dock a:focus-visible, .dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dock-pill { position: absolute; z-index: -1; top: 5px; left: 0; height: 54px; width: var(--w, 0); transform: translateX(var(--x, 0)); border-radius: 28px; background: var(--glass-pill); box-shadow: inset 0 1px 0 var(--glass-lo); transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.dock-more { display: contents; }
+.dock-more::before { display: none; }
+#more-btn { display: none; }
+@media (max-width: 760px) {
+  .dock { width: min(calc(100% - 24px), 440px); }
+  .dock > a, .dock > button { flex: 1 1 0; min-width: 0; padding: 0 2px; }
+  #more-btn { display: grid; }
+  .dock-more { position: absolute; right: 0; bottom: calc(100% + 10px); display: grid; min-width: 168px; padding: 6px; border-radius: 24px; }
+  .dock-more:not([data-open]) { display: none; }
+  .dock-more::before { display: block; }
+  .dock-more a { grid-template-columns: 23px 1fr; justify-items: start; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border-radius: 18px; font-size: 15px; }
+  .dock-more a[aria-current] { background: var(--glass-pill); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .dock::before, .dock-more::before, .dock[data-lens]::before { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--axis); }
+}
+@media (prefers-reduced-motion: reduce) { .dock-pill { transition: none; } }
+@media (forced-colors: active) { .dock::before { border: 1px solid CanvasText; } .dock [aria-current], .dock [data-on] { outline: 2px solid Highlight; outline-offset: -2px; } }
+.paper .foot { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .wrap { word-break: keep-all; overflow-wrap: anywhere; max-width: 1320px; margin: 0 auto; padding: 0 24px 32px; }
 .wrap .card { padding: 20px; }
 .view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 24px; }
@@ -834,7 +861,7 @@ a.b-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .versus small { font-weight: 400; }
 .judge { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 16px; align-items: start; }
 .judge-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.coin-list { display: grid; gap: 2px; position: sticky; top: 122px; }
+.coin-list { display: grid; gap: 2px; position: sticky; top: 77px; }
 .coin-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 52px 52px; gap: 8px; align-items: center; padding: 8px 10px; font: inherit; text-align: left; color: var(--ink); background: none; border: 0; border-radius: 9px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .coin-row:hover { background: var(--surface-2); }
 .coin-row[aria-selected="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--axis); }
@@ -902,7 +929,7 @@ a.b-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* 전략별 */
 .split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
-.pick-list { display: grid; gap: 2px; position: sticky; top: 122px; }
+.pick-list { display: grid; gap: 2px; position: sticky; top: 77px; }
 .pick-list a { display: flex; justify-content: space-between; gap: 10px; padding: 11px 12px; font-size: 14px; color: var(--ink); text-decoration: none; border-radius: 9px; font-variant-numeric: tabular-nums; }
 .pick-list a:hover { background: var(--surface-2); }
 .pick-list a[aria-current] { background: var(--surface); box-shadow: 0 0 0 1px var(--axis); font-weight: 600; }
@@ -964,7 +991,6 @@ a.b-name:hover { text-decoration: underline; text-underline-offset: 3px; }
   .pick-list { position: static; }
 }
 @media (max-width: 760px) {
-  .views { top: 0; padding: 0 8px; }
   .wrap { padding: 0 16px 24px; }
   .wrap .card { padding: 16px; }
   .view { gap: 12px; padding-top: 18px; }

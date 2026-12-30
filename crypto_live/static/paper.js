@@ -782,6 +782,40 @@ const VIEWS = {
   listing: renderListing,
   news: renderNews,
 };
+/* ── 하단 탭바 ── */
+function openMore(on) {
+  $("more").toggleAttribute("data-open", on);
+  $("more-btn").setAttribute("aria-expanded", String(on));
+}
+/** 고른 탭 뒤의 둥근 판을 옮긴다. 고른 탭이 '더보기' 안에 있으면 '더보기' 뒤로. */
+function movePill() {
+  const wide = getComputedStyle($("more-btn")).display === "none";
+  const cur = $("views").querySelector("[aria-current]"), el = !wide && $("more").contains(cur) ? $("more-btn") : cur;
+  $("dock-pill").style.setProperty("--x", `${el.offsetLeft}px`);
+  $("dock-pill").style.setProperty("--w", `${el.offsetWidth}px`);
+}
+/** 유리 가장자리 굴절. backdrop-filter 에 SVG 필터를 쓸 수 있는 크롬 계열에서만 켜고, 나머지는 흐림 효과만 쓴다. */
+function makeLens() {
+  const nav = $("views"), w = nav.offsetWidth, h = nav.offsetHeight;
+  if (!navigator.userAgentData || !w) return;
+  const map = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs>
+    <linearGradient id="x"><stop stop-color="#f00"/><stop offset="1" stop-color="#000"/></linearGradient>
+    <linearGradient id="y" x2="0" y2="1"><stop stop-color="#0f0"/><stop offset="1" stop-color="#000"/></linearGradient>
+    <filter id="b"><feGaussianBlur stdDeviation="7"/></filter></defs>
+    <rect width="${w}" height="${h}" fill="url(#x)"/><rect width="${w}" height="${h}" fill="url(#y)" style="mix-blend-mode:screen"/>
+    <rect x="9" y="9" width="${w - 18}" height="${h - 18}" rx="${h / 2 - 9}" fill="#808000" filter="url(#b)"/></svg>`;
+  let box = $("lens-box");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "lens-box";
+    box.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+    document.body.append(box);
+  }
+  box.innerHTML = `<svg width="0" height="0" aria-hidden="true"><filter id="lens" x="0" y="0" width="${w}" height="${h}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+    <feImage href="data:image/svg+xml,${encodeURIComponent(map)}" x="0" y="0" width="${w}" height="${h}" result="m"/>
+    <feDisplacementMap in="SourceGraphic" in2="m" scale="46" xChannelSelector="R" yChannelSelector="G"/></filter></svg>`;
+  nav.setAttribute("data-lens", "");
+}
 /** 주소의 # 뒤를 읽어 화면을 고른다. 예: #slow/s12, #scalp/s17 */
 function route() {
   const [v, arg] = location.hash.slice(1).split("/");
@@ -790,6 +824,9 @@ function route() {
   if (v === "scalp" && arg) { S.scalp = arg; store.set("scalp", arg); }
   document.querySelectorAll(".view").forEach((el) => { el.hidden = el.dataset.view !== S.view; });
   document.querySelectorAll("#views a").forEach((a) => (a.dataset.view === S.view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  $("more-btn").toggleAttribute("data-on", !!$("more").querySelector("[aria-current]"));
+  openMore(false);
+  movePill();
   if (S.data) render(S.data);
 }
 function render(d) {
@@ -817,6 +854,11 @@ async function init() {
   $("theme").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
   window.addEventListener("hashchange", () => { route(); scrollTo(0, 0); });
   route();
+  $("more-btn").addEventListener("click", () => openMore(!$("more").hasAttribute("data-open")));
+  $("more").addEventListener("click", (e) => { if (e.target.closest("a")) openMore(false); });
+  document.addEventListener("click", (e) => { if (!$("views").contains(e.target)) openMore(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("more").hasAttribute("data-open")) { openMore(false); $("more-btn").focus(); } });
+  new ResizeObserver(() => { movePill(); makeLens(); }).observe($("views"));
   $("scalp-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) location.hash = `#scalp/${b.dataset.key}`; });
   $("coin-list").addEventListener("click", (e) => { const b = e.target.closest(".coin-row"); if (b) { S.coin = b.dataset.coin; store.set("coin", S.coin); renderJudge(S.data); } });
   const setRange = () => $("range").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(+b.dataset.n === S.range)));
