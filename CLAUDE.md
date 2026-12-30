@@ -22,6 +22,7 @@
 - `src/autotrade/ipo.py`·`scripts/exp39_ipo.py` — #39 공모주 첫날 팔기(과거 시험 통과). 자료는 `data/cache/exp39/`(Git 제외). DART 실적보고서는 회사마다 칸을 잘못 채운 것이 있으니 `parse_allotment`를 고치면 테스트로 확인할 것
 - `src/autotrade/strategies/rising_2x.py`·`scripts/exp40_rising_2x.py` — #40 오를 때만 2배(탈락). 옛 기간의 2배 상품은 지수로 흉내 낸다(`double`). 종목마다 비용이 다르면 `run_backtest(costs_by_ticker=...)`, 상품별 비용은 `config.py`의 `KR_ETF`·`KR_LEVERAGED_ETF`·`US_ETF`·`COIN`
 - `src/autotrade/trend_call.py`·`scripts/exp42_trend_call.py` — #42 60일선 위에서만 +15% 콜옵션(탈락: 비트코인은 통과, 이더리움 미달). 자료는 `data/cache/exp42/`(Git 제외)
+- `src/autotrade/buyback.py`·`scripts/exp43_fetch.py`·`exp43_buyback.py` — #43 자사주 장내 직접 취득(탈락: 다섯 중 t값만 미달). DART 구조화 자료(`tsstkAqDecsn`)는 정정본이 처음 값을 덮어쓰므로 처음 원문을 읽는다. 자료는 `data/cache/exp43/`(Git 제외)
 - `docs/ideas.md` — 아직 등록 안 한 아이디어 목록(규칙 아님)
 - `docs/plan.md` — 앞으로의 계획(#12~#18)과 고친 이유. 정확한 규칙은 `docs/experiments.md`
 
