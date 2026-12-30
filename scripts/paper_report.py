@@ -46,28 +46,6 @@ def paper() -> None:
         print(f"[#16 뉴스] 기사 {news.get('counts')} · 신호 {sm.get('trades', '—')} · 초과수익 평균 {pct(sm.get('mean_excess'), 2)}")
 
 
-def arb() -> None:
-    from autotrade.arb_view import summary
-
-    d = summary()
-    if d.get("empty"):
-        print("[차익] 기록 없음")
-        return
-    print(f"[차익] 시작 {ts(d['t0'])} · {d['minutes'] / 60:.1f}시간 · 기록 {d['records']:,}건 · 막힌 코인 뺌 {d['excluded']}")
-    for title, rows in (("기존판 S", d["late"]), ("현실판 R", d.get("real") or [])):
-        print(f"  [{title}] (처음 5분 뺌, 10만 원 시작·한 번 5만 원)")
-        if not rows:
-            print("    거래 없음")
-        for r in rows:
-            print(f"    {r['key']:12s} 체결 {r['filled']:5d} 이김 {('—' if r['win'] is None else format(r['win'], '.0%')):>4s} "
-                  f"신호 {pct(r['signal'], 3)} 실제 {pct(r['net'], 3)} → {r['balance']:,.0f}원 ({pct(r['ret'], 2)}) "
-                  f"최악 {pct(r['worst'], 1)} 몰림 {(r.get('top_dir') or {}).get('dir', '—')}")
-    rc = d.get("real_coins") or {}
-    if rc.get("coins"):
-        print("  [R 코인별 가장 큰 틈 / 옮기는 비용]", ", ".join(
-            f"{c} {pct(rc['max_gap'].get(c), 2)}/{pct(rc['move_pct'].get(c), 1)}" for c in rc["coins"]))
-
-
 def stock() -> None:
     try:
         from autotrade.stock_arb import summary
@@ -82,7 +60,7 @@ def stock() -> None:
 
 
 if __name__ == "__main__":
-    for part in (paper, arb, stock):
+    for part in (paper, stock):
         try:
             part()
         except Exception as ex:  # noqa: BLE001

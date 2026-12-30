@@ -21,7 +21,7 @@ from html import escape
 
 from autotrade.paper.ipo_cal import IPO_PATH
 from autotrade.paper.listing import LISTING_PATH
-from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL
+from autotrade.paper.scalp import ALWAYS, FORMAL
 from autotrade.paper import slow
 from autotrade.paper.share_text import ABOUT, IPO_YEARS, JUDGE, JUDGE_NOTE, NUMBERS, PAST, SHORT, TRIES, VERDICT
 from autotrade.paper.store import OFFICIAL_SOURCE, SLOW_PATH, Store, read_json
@@ -405,7 +405,7 @@ def page(store: Store, now: float | None = None) -> tuple[bytes, bytes]:
     try:
         if _PAGE["body"] is not None and 0 <= now - _PAGE["at"] < _PAGE["ttl"]:
             return _PAGE["body"]
-        scalp = {p.key: _scalp(store, p, OFFICIAL_SOURCE) for p in ((FORMAL, ALWAYS, EXTREME) if EXTREME_ON else (FORMAL, ALWAYS))}
+        scalp = {p.key: _scalp(store, p, OFFICIAL_SOURCE) for p in (FORMAL, ALWAYS)}
         data = read_json(SLOW_PATH)
         body = build(scalp, data, read_json(IPO_PATH), now, listing=read_json(LISTING_PATH)).encode("utf-8")
         _PAGE.update(at=now, ttl=EVERY if data else EVERY_EMPTY, body=(body, gzip.compress(body, 6)))

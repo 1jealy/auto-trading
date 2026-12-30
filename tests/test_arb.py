@@ -225,17 +225,6 @@ def test_quick_reject_gives_same_result_as_full_calculation(monkeypatch):
     assert fast == play(False)
 
 
-def test_observer_exits_when_server_is_gone():
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    script = Path(__file__).resolve().parents[1] / "scripts" / "obs_arbitrage.py"
-    p = subprocess.Popen([sys.executable, str(script), "serve"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-    p.stdin.close()  # 화면 서버가 꺼진 상황
-    assert p.wait(timeout=20) == 0
-
-
 def test_backlogged_quotes_are_dropped_even_if_just_read():
     """밀려서 늦게 읽은 호가: 방금 읽었어도 거래소가 보낸 지 오래됐으면 비교에 넣지 않는다."""
     import importlib.util

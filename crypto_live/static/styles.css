@@ -637,23 +637,13 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 .check.no .check-title { color: var(--ink-2); }
 .check-detail { font-size: 13px; color: var(--ink-2); margin-top: 2px; font-variant-numeric: tabular-nums; }
 
-.meter { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 8px; }
-.meter.small { height: 6px; background: color-mix(in srgb, var(--ink-3) 18%, transparent); }
-.meter i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 300ms ease-out; }
-.check.ok .meter i { background: var(--ok); }
-.meter i[data-danger="true"] { background: var(--bad); }
-.meter-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hair); }
-.meter-label { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.meter-label b { color: var(--ink); }
 
-.key-dash { background: repeating-linear-gradient(90deg, var(--ink-3) 0 3px, transparent 3px 6px); }
 
 .timeline { list-style: none; padding: 0; margin-top: 12px; max-height: 420px; overflow-y: auto; }
 .tl { position: relative; display: grid; grid-template-columns: 118px 1fr; gap: 12px; padding: 9px 0 9px 18px; border-bottom: 1px solid var(--hair); font-size: 14px; }
 .tl::before { content: ""; position: absolute; left: 2px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
 .tl.buy::before { background: var(--up); }
 .tl.sell::before { background: var(--down); }
-.tl.squeeze::before { background: var(--warn); }
 .tl.start::before { background: var(--accent); }
 .tl .when { color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
 .tl .what { color: var(--ink); }
@@ -727,7 +717,6 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 .trade .net:not([data-dir="up"]):not([data-dir="down"]) { color: var(--ink-2); }
 
 .timeline.short { max-height: 230px; margin-top: 6px; }
-.todo { margin: 10px 0 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); display: grid; gap: 4px; }
 
 .audit { width: min(880px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 18px 20px; color: var(--ink); background: var(--surface); border: 1px solid var(--ring); border-radius: var(--radius); box-shadow: var(--shadow); }
 .audit::backdrop { background: rgba(0, 0, 0, 0.45); }

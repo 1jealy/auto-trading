@@ -15,7 +15,7 @@
 - `src/autotrade/paper/` — 모의 투자(포워드 테스트) 엔진. 공개 시세만 읽고 가짜 체결을 기록한다(주문 기능 없음)
 - `crypto_live/` — 코인 모니터(시세·모의 투자 화면). `코인시세.bat` 이 화면 서버와 모의 투자 엔진을 함께 켠다
 - `src/autotrade/lots.py` — #22(탈락)·#23(통과, 약함) 덩이 매수·익절·손절·추적 손절 계산(백테스트). `scripts/exp23_adaptive.py`. 자료는 `scripts/exp22_lots.py` 가 `data/cache/exp22/`에 받는다
-- `src/autotrade/arb.py`·`scripts/obs_arbitrage.py` — 국내 거래소 차익 틈 관찰·모의 체결(웹소켓, 주문 없음). `python scripts/obs_arbitrage.py run --minutes 60`, 화면은 `/arb`(`arb_view.py`). **서버에서는 2026-12-25부터 꺼 둠**(`server.py`의 `ARB_ON=False`, `--arb`가 있어도 안 켜짐): 호가가 밀려 서버의 `arb.db` 기록은 판단에 쓰지 않는다
+- `src/autotrade/arb.py`·`scripts/obs_arbitrage.py` — 국내 거래소 차익 틈 관찰·모의 체결(웹소켓, 주문 없음, 컴퓨터에서 직접 돌리는 것만). `python scripts/obs_arbitrage.py run --minutes 60`. 서버 관찰과 `/arb` 화면은 2026-12-31에 삭제: 작은 서버가 호가를 못 따라가 서버의 `arb.db` 기록은 판단에 쓰지 않는다
 - `src/autotrade/public_rules.py`·`scripts/exp24_public.py` — #24~#27 공개 자동매매 규칙 4개(변동성 돌파 등) 검증, 넷 다 탈락
 - `src/autotrade/stock_arb.py`·`scripts/obs_stock_arb.py` — 주식 차익 틈 관찰(KRX vs NXT, 같은 지수 ETF 짝). 한투 실시간 호가, `.env` 키 필요, 주문 없음
 - `src/autotrade/dart.py`·`event_swing.py` — #15 공시 받기·표 읽기, 공시 뒤 N일 보유 계산. 받은 공시는 `data/cache/dart/`(Git 제외)
@@ -57,7 +57,7 @@
 - **#44 상장 기록(`paper/listing.py`, 화면 `#listing`)**: 1분마다 업비트 마켓 목록을 보고, 새 원화 마켓은 **첫 1분봉(=첫 체결)이 생길 때까지 기다렸다가** 5분 뒤 OKX 선물 매도로 적는다. 목록에 올라온 때를 상장 시각으로 쓰지 말 것.
   체결은 OKX 호가창을 채운 평균값, 펀딩비는 정산 내역의 `realizedRate` 모든 회차(간격을 가정하지 않음). `paper.db` listing44 표에 한 번만 쓰고 고치지 않는다. `past44.csv`는 판정 5번용 과거 130건(고정).
   공개 화면에는 개수·비율만(`share.public_listing`). 규칙·판정은 `docs/experiments.md`의 '#44 앞으로의 기록'.
-- #21(코인 171개 단타)은 시작 전에 취소했다: `scalp.EXTREME_ON=False`. 코드·코인 목록(`scalp_universe.txt`)은 남아 있고, #17·#18 은 `ScalpParams.coins`(기본 4코인)로 코인을 묶어 둔다.
+- #21(코인 171개 단타)은 시작 전에 취소했고 코드도 2026-12-31에 삭제했다(등록 기록은 `docs/experiments.md`). #17·#18 은 `ScalpParams.coins`(기본 4코인)만 본다.
 - 단타 체결은 신호를 본 호가창이 아니라 **0.2초 뒤 새로 받은 호가창**으로 계산한다(`Scalper.on_book`). 이 순서를 바꾸지 말 것.
 - 느린 전략은 저장한 상태 없이 시작일 이후 시세로 매번 다시 계산한다(`slow.replay` → `run_backtest`). 아직 안 끝난 오늘 봉은
   마지막 줄로 들어가고, 엔진이 마지막 줄에서는 결정하지 않으므로 평가에만 쓰인다.
@@ -81,13 +81,13 @@
   서버 기록이 아니라 공개 시세로 다시 계산한 값이라 **판정에는 쓰지 않는다**. #33·#17·#18·#16·#44는 서버에만 있어 뺀다. OKX 가 펀딩비를 3개월치만 주므로 그 가지의 `funding.csv`에 쌓는다(지우지 말 것).
   못 받은 자료는 그 가지의 `status.json`과 커밋 글에 적힌다. 비밀 키를 넣지 않는다.
 - 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것.
-  말투는 공개 화면과 같이 **명사형 종결이나 합쇼체로 짧게** 쓴다(변동성·최대 낙폭·기준 대비·현금 대기 중·매수/매도). '~해요'를 쓰면 테스트가 막는다. `/arb`·로그인·계좌·시세 화면도 같다.
+  말투는 공개 화면과 같이 **명사형 종결이나 합쇼체로 짧게** 쓴다(변동성·최대 낙폭·기준 대비·현금 대기 중·매수/매도). '~해요'를 쓰면 테스트가 막는다. 로그인·계좌·시세 화면도 같다.
   화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#listing`(#44)·`#news` 로 나뉘고
   보이는 것만 그린다. 이동은 하단 탭바(`.dock`, 폰은 4개+더보기): 유리 질감은 탭바에만 쓰고 숫자 카드는 불투명하게 둔다. 가장자리 굴절(`makeLens`)은 크롬 계열만, 아이폰은 흐림 효과만. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다
   `/api/paper/tape?coin=&since=`로 **새 점만** 받는다. 거래에는 앞뒤 시세를 `detail.tape`로 같이 저장한다(다시 보기용, 판정에 안 씀).
 - **서버가 작다(메모리 1GB, 약한 CPU).** 화면 요약은 2초마다 불리므로 `build_summary`에 무거운 계산을 그대로 넣지 말고 `view.cached`를 쓸 것.
-  차익 관찰을 끈 것도 이 때문이다(호가 1초 1,700건). 다시 켠다면 코인 수부터 줄이고, `server.py`가 하던 대로 별도 프로그램(`obs_arbitrage.py serve`, 낮은 우선순위)으로 띄울 것.
+  차익 관찰을 없앤 것도 이 때문이다(호가 1초 1,700건).
   웹소켓처럼 쌓이는 시세를 쓸 때는 읽은 시각이 아니라 **거래소가 보낸 시각**으로 낡았는지 볼 것(`arb.is_late`).
 - **밖에서 서버 기록 읽기**: `COIN_SERVER_URL=https://… python scripts/server_view.py`(준비 `deploy/remote_read.sh`, 안내 `docs/server_setup.md`). 읽기 전용 열쇠로 `server.py`의 `READ_PATHS`(GET)만 열린다:
   여기에 쓰는 기능·계좌·화면을 더하지 말 것. 열쇠는 환경의 비밀 보관함에만, 서버에는 해시(`crypto_live/.readkey`)만 둔다. **주소와 열쇠를 공개 저장소에 적지 않는다**(테스트가 막음).

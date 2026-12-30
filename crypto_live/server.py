@@ -18,8 +18,6 @@
 - /share: 구경용 성적표(src/autotrade/paper/share.py). **접속 코드 없이 누구나 볼 수 있는 유일한 기록 화면**이라 읽기만 되고, 고른 항목만 나온다.
 - 읽기 전용 열쇠(deploy/remote_read.sh 가 만듦): `Authorization: Bearer 열쇠` 를 붙이면 접속 코드 없이 **모의 투자 기록 조회만** 된다(READ_PATHS).
   화면·계좌·시세 중계·'내 판단' 저장·로그인은 열리지 않는다. 서버에는 열쇠가 아니라 되돌릴 수 없는 값만 둔다(.readkey).
-- --arb: 국내 거래소 차익 관찰(scripts/obs_arbitrage.py)도 함께 돌리고 /arb 에서 결과를 보여 준다(접속 코드 필요).
-  **2026-12-25부터 꺼 둠**: ARB_ON=False 면 --arb 를 붙여도 켜지 않는다(작은 서버가 호가를 못 따라가 밀린 가격을 비교했음).
 """
 
 from __future__ import annotations
@@ -32,7 +30,6 @@ import os
 import re
 import secrets
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -95,30 +92,6 @@ def paper_store():
 
         PAPER["store"] = Store()
     return PAPER["store"]
-
-
-# 차익 관찰 스위치. 서버의 서비스 설정에 --arb 가 남아 있어도 여기서 끈다. 다시 켜기 전에 docs/experiments.md 의
-# '서버 차익 관찰을 끔'(2026-12-25)을 볼 것: 호가가 1초에 1,700건쯤 와서 1GB 무료 서버로는 못 따라간다.
-ARB_ON = False
-
-
-def arb_wanted(argv: list[str]) -> bool:
-    return ARB_ON and "--arb" in argv
-
-
-def start_arb() -> None:
-    """차익 관찰을 별도 프로그램으로 띄우고, 죽으면 30초 뒤 다시 띄운다. 이 서버가 꺼지면 stdin 이 끊겨 같이 꺼진다."""
-    cmd = [sys.executable, str(ROOT / "scripts" / "obs_arbitrage.py"), "serve"]
-    first = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-
-    def watch(p) -> None:
-        while True:
-            code = p.wait()
-            print(f"차익 관찰이 멈춤(코드 {code}) — 30초 뒤 다시", flush=True)
-            time.sleep(30)
-            p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-
-    threading.Thread(target=watch, args=(first,), daemon=True, name="arb-watch").start()
 
 
 PIN = ""
@@ -272,10 +245,6 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == "/":
             return self._redirect("/paper.html")
-        if path in ("/arb", "/arb.html"):
-            return self._arb()
-        if path == "/api/arb":
-            return self._arb(data=True)
         if path == "/api/account":
             return self._account()
         if path == "/api/server":
@@ -347,25 +316,6 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     # ── 모의 투자 기록 (읽기 전용) ──
-    def _arb(self, data: bool = False):
-        """국내 거래소 차익 모의 체결(시험 가동) 화면과 숫자(/api/arb). 접속 코드 뒤에 있다(_guard)."""
-        try:
-            paper_store()  # src 경로 준비
-            from autotrade.arb_view import off_page, page, summary_json
-
-            if ARB_ON:
-                body, code = (summary_json() if data else page().encode()), HTTPStatus.OK
-            else:  # 기록 파일(몇 GB)은 열지 않는다
-                body, code = (b'{"off": true, "empty": true}' if data else off_page().encode()), HTTPStatus.OK
-        except Exception as e:  # noqa: BLE001
-            body, code = f"차익 기록을 읽지 못했습니다: {e}".encode(), HTTPStatus.INTERNAL_SERVER_ERROR
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8" if data else "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
     def _paper(self, what: str, q: dict):
         try:
             store = paper_store()
@@ -399,7 +349,7 @@ class Handler(SimpleHTTPRequestHandler):
                 since = float(q["since"]) if re.fullmatch(r"\d{1,12}(\.\d{1,3})?", q.get("since", "")) else 0.0
                 return self._json(HTTPStatus.OK, live_tape(store, coin, since))
             if what == "trades":
-                key = q.get("key") if q.get("key") in ("s17", "s18", "s21") else None
+                key = q.get("key") if q.get("key") in ("s17", "s18") else None
                 before = int(q["before"]) if q.get("before", "").isdigit() else None
                 limit = int(q["limit"]) if q.get("limit", "").isdigit() else 50
                 source = q.get("source") if re.fullmatch(r"[a-z_]{1,20}", q.get("source", "")) else None
@@ -490,14 +440,6 @@ def main():
             print("모의 투자 엔진: 켜짐 (모의 자금, 주문 없음). 이 창을 닫으면 단타 기록도 멈춥니다.", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"모의 투자 엔진을 켜지 못했습니다: {e}", flush=True)
-    if arb_wanted(sys.argv):
-        try:
-            start_arb()
-            print("차익 관찰: 켜짐 (국내 거래소 4곳 호가, 주문 없음). 화면은 /arb", flush=True)
-        except Exception as e:  # noqa: BLE001
-            print(f"차익 관찰을 켜지 못했습니다: {e}", flush=True)
-    elif "--arb" in sys.argv:
-        print("차익 관찰: 꺼 둠 (server.py 의 ARB_ON=False)", flush=True)
     print(f"이 컴퓨터에서: http://127.0.0.1:{PORT}", flush=True)
     if PUBLIC:
         print(f"접속 코드: {PIN}   (crypto_live/.pin 에 저장됨. 모든 접속에 필요)", flush=True)

@@ -61,11 +61,10 @@ const SLOW_INFO = {
 const SCALP_INFO = {
   s18: "해외가 3초에 0.15% 오르고, 업비트가 뒤처진 폭이 그 순간 비용(호가 차이 + 수수료 0.10%)보다 0.05%p 넘게 클 때만 100만 원 매수. 업비트가 따라잡거나, 해외가 되돌아오거나, 30초가 지나면 매도.",
   s17: "해외가 3초에 0.35% 오르고 업비트가 0.20%p 넘게 뒤처지면 500만 원 매수. +0.25% 익절, −0.30% 손절, 최대 60초 보유.",
-  s21: "업비트와 OKX 선물에 모두 있는 코인에서, 해외가 3초에 0.07% 오르고 업비트가 덜 오르면 30만 원 매수.",
 };
 /** 숫자 한 줄: [이름, 값, 설명] */
 const statRow = (rows) => `<dl class="stats">${rows.map(([l, v, sub]) => `<div><dt>${l}</dt><dd>${v}</dd><small>${sub}</small></div>`).join("")}</dl>`;
-const SCALP_NAMES = { s17: "#17 틈 단타 (정식)", s18: "#18 비용을 넘는 틈만 자주", s21: "#21 극도로 낮춘 단타 (코인 전부)" };
+const SCALP_NAMES = { s17: "#17 틈 단타 (정식)", s18: "#18 비용을 넘는 틈만 자주" };
 
 /** 내용이 바뀐 부분만 다시 그린다 (2초마다 전체를 갈아 끼우면 깜빡이고 가리키던 곳이 풀린다) */
 function changed(key, value) {
@@ -89,7 +88,6 @@ function renderEngine(d) {
   if (!e.alive) warn.push(e.last ? `기록 엔진이 꺼져 있습니다. 마지막 기록 ${clock(e.last, true)}. 단타는 엔진이 켜져 있는 동안만 기록됩니다.` : "기록 엔진이 켜진 적이 없습니다.");
   if (!e.official) warn.push(`OKX 선물 연결 실패로 <b>${esc(e.source_name)}</b> 가격을 대신 사용 중입니다. 이 기록은 단타 채점에서 제외합니다.`);
   if (e.errors && e.errors.feed) warn.push(`시세 수신 실패: ${esc(e.errors.feed)}`);
-  if (e.errors && e.errors.feed_extra) warn.push(`#21 나머지 코인 호가창 수신 실패: ${esc(e.errors.feed_extra)}`);
   $("eng-warn").hidden = !warn.length;
   if (changed("warn", warn)) $("eng-warn").innerHTML = warn.join("<br>");
   document.querySelectorAll("[data-source]").forEach((el) => { el.textContent = e.source_name; });
@@ -773,7 +771,7 @@ const VIEWS = {
   judge: renderJudge,
   slow: renderPicks,
   scalp(d) {
-    const keys = ["s18", "s17", "s21"].filter((k) => d.scalp[k]);  // #21 은 취소됨 — 켜져 있을 때만 보임
+    const keys = ["s18", "s17"].filter((k) => d.scalp[k]);
     if (!keys.includes(S.scalp)) S.scalp = keys[0];
     if (changed("scalp-seg", [keys, S.scalp])) $("scalp-seg").innerHTML = keys.map((k) => `<button type="button" role="radio" data-key="${k}" aria-checked="${k === S.scalp}">${esc(SCALP_NAMES[k])}</button>`).join("");
     renderLive(d); renderScalp(d, S.scalp); renderRadar(d); renderCosts(d);

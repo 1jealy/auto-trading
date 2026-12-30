@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import socket
 import sys
 import time
@@ -240,34 +239,6 @@ def show(stats: dict, rep: dict) -> None:
             print("    방향:", s["top_pairs"], "| 코인:", s["top_coins"])
 
 
-def serve() -> None:
-    """화면 서버(server.py --arb)가 따로 띄우는 프로그램. 끊기면 30초 뒤 다시 시작하고, 화면 서버가 꺼지면 같이 꺼진다.
-
-    호가가 초당 천 개 넘게 와서, 화면 서버 안에서 돌리면 단타 모의 체결(#17·#18)과 화면이 그만큼 늦어진다.
-    그래서 프로그램을 나누고 우선순위도 낮춘다.
-    """
-    import threading
-
-    if hasattr(os, "nice"):
-        os.nice(10)
-
-    def parent_gone() -> None:
-        sys.stdin.buffer.read()  # 화면 서버가 살아 있는 동안은 여기서 기다린다
-        os._exit(0)
-
-    threading.Thread(target=parent_gone, daemon=True).start()
-    while True:
-        t0 = time.time()
-        try:
-            store = ArbStore()
-            w = Watch(listed(), store)
-            stats = asyncio.run(w.run(None))
-            store.add_run(t0, time.time(), socket.gethostname(), "server --arb", stats)
-        except Exception as e:  # noqa: BLE001
-            print(f"차익 관찰 오류({type(e).__name__}: {str(e)[:80]}) — 30초 뒤 다시", flush=True)
-        time.sleep(30)
-
-
 def show_sim(rows: list[dict], seconds: float, odd: int | None = None) -> None:
     print(f"\n== 모의 체결 (50만 원씩, {seconds / 60:.0f}분) — 후보/수수료/지연(초) ==")
     print(f"{'후보':16s} {'체결':>5s} {'못함':>5s} {'시간당':>6s} {'이긴비율':>7s} {'신호때':>8s} {'실제평균':>8s} {'합계(원)':>10s} 코인수 · 많이 번/잃은 코인")
@@ -283,8 +254,6 @@ def show_sim(rows: list[dict], seconds: float, odd: int | None = None) -> None:
 
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
-    if cmd == "serve":
-        return serve()
     store = ArbStore()
     if cmd == "report":
         rows = [dict(r) for r in store.episodes()]

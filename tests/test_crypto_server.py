@@ -178,24 +178,17 @@ def test_expired_or_broken_session_file_is_ignored(public_server):
     assert mod.SESSIONS == {}
 
 
-def test_arb_is_off_even_with_flag_and_page_does_not_read_records(remote_server, monkeypatch):
+def test_removed_arb_screen_is_gone_and_old_flag_is_harmless(remote_server):
     mod, base = remote_server
-    assert not mod.arb_wanted(["server.py", "--public", "--engine", "--arb"])  # 서버 설정에 --arb 가 남아 있어도
-    import autotrade.arb_view as av
-
-    monkeypatch.setattr(av, "read_rows", lambda p: pytest.fail("꺼 두었는데 기록 파일을 읽음"))
-    monkeypatch.setitem(mod.PAPER, "store", object())
-    assert get(f"{base}/api/arb")[0] == 401  # 잠금은 그대로
     cookie = login(base, "246810")[1]["Set-Cookie"].split(";")[0]
-    status, _, body = get(f"{base}/arb", cookie)
-    assert status == 200 and "차익 관찰 중지" in body.decode()
-    assert get(f"{base}/api/arb", cookie)[2] == b'{"off": true, "empty": true}'
+    assert get(f"{base}/arb", cookie)[0] == 404 and get(f"{base}/api/arb", cookie)[0] == 404
+    assert not hasattr(mod, "start_arb")
 
 
 def test_screens_are_written_in_a_plain_formal_tone():
     """안쪽 화면도 공개 화면과 같은 말투(명사형 종결·합쇼체)로 쓴다. 서버가 보내는 안내 문장도 같이 본다."""
     files = [*(ROOT / "crypto_live" / "static").glob("*.js"), *(ROOT / "crypto_live" / "static").glob("*.html"),
-             ROOT / "crypto_live" / "server.py", ROOT / "src" / "autotrade" / "arb_view.py"]
+             ROOT / "crypto_live" / "server.py"]
     assert len(files) > 8
     for f in files:
         found = [w for w in re.findall(r"[가-힣]+(?:요|죠)(?![가-힣])", f.read_text(encoding="utf-8")) if not w.endswith(("필요", "중요", "주요", "수요", "개요", "소요"))]

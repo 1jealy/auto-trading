@@ -9,7 +9,7 @@ import time
 from autotrade.paper import ipo_cal, listing
 from autotrade.paper.feeds import SOURCE_NAMES
 from autotrade.paper.news import NEWS_PATH
-from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL
+from autotrade.paper.scalp import ALWAYS, FORMAL
 from autotrade.paper.store import LIVE_PATH, OFFICIAL_SOURCE, SLOW_PATH, Store, read_json
 from autotrade.paper.tape import TAPE
 
@@ -18,8 +18,6 @@ RULES = {
             "take": FORMAL.take, "stop": FORMAL.stop, "fee": FORMAL.fee, "min_events": 100},
     "s18": {"move": ALWAYS.move, "cost_gap": ALWAYS.cost_gap, "amount": ALWAYS.amount, "max_hold": ALWAYS.max_hold,
             "fee": ALWAYS.fee, "min_events": 200},
-    "s21": {"move": EXTREME.move, "lag": EXTREME.lag, "amount": EXTREME.amount, "max_hold": EXTREME.max_hold,
-            "fee": EXTREME.fee, "min_events": 300},
 }
 _CACHE: dict = {}  # 이름 → (계산한 시각, 기록 표시, 값)
 _BUSY: set = set()
@@ -57,13 +55,13 @@ def cached(name: tuple, stamp, ttl: float, fn):
 
 
 def _scalp(store: Store, p, source: str) -> dict:
-    """새 거래가 있거나 날짜가 바뀌었을 때만 다시 계산한다. 거래가 아주 많은 s21 은 그래도 2분에 한 번만."""
+    """새 거래가 있거나 날짜가 바뀌었을 때만 다시 계산한다."""
     stamp = store.trade_stamp(p.key)
-    return dict(cached((id(store), "scalp", p.key, source), stamp, 120 if p.key == "s21" else 0,
+    return dict(cached((id(store), "scalp", p.key, source), stamp, 0,
                        lambda: store.scalp_summary(p.key, source, p.capital)))
 
 
-SCALP_NAMES = {"s17": "#17 틈 단타 (정식)", "s18": "#18 비용을 넘는 틈만 자주", "s21": "#21 극도로 낮춘 단타"}
+SCALP_NAMES = {"s17": "#17 틈 단타 (정식)", "s18": "#18 비용을 넘는 틈만 자주"}
 
 
 def _thin(points: list, n: int = 60) -> list:
@@ -146,7 +144,7 @@ def build_summary(store: Store, now: float | None = None) -> dict:
     sources = store.sources()
     source = (live or {}).get("source") or (sources[0] if sources else OFFICIAL_SOURCE)
     scalp = {}
-    for p in ((FORMAL, ALWAYS, EXTREME) if EXTREME_ON else (FORMAL, ALWAYS)):
+    for p in (FORMAL, ALWAYS):
         s = _scalp(store, p, source)
         s["rules"] = RULES[p.key]
         scalp[p.key] = s
