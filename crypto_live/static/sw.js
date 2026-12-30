@@ -3,7 +3,7 @@
  * 시세·계좌 데이터는 저장하지 않는다.
  */
 const CACHE = "coin-monitor-v22";
-const SHELL = ["./", "paper.html", "account.html", "index.html", "styles.css", "net.js", "coins.js", "chart.js", "paper.js", "account.js", "app.js",
+const SHELL = ["./", "paper.html", "index.html", "styles.css", "net.js", "coins.js", "chart.js", "paper.js", "app.js",
   "manifest.webmanifest", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

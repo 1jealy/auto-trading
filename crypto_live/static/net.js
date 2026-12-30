@@ -40,9 +40,6 @@ const NET = {
   coinone(base) {
     return this.mode === "server" ? `/api/coinone/orderbook/${base}` : null; // 코인원은 브라우저 직접 요청을 막아 둠
   },
-  account() {
-    return this.mode === "server" ? "/api/account" : "mock_account.json";
-  },
   /** 1시간 캔들 200개 주소 (toSec 이전 것). 업비트는 UTC 'Z', 빗썸은 한국 시간 문자열을 받는다. */
   hourCandles(market, toSec) {
     const q = new URLSearchParams({ market, count: "200" });

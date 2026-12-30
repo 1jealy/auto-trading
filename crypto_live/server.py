@@ -7,7 +7,6 @@
 - 브라우저가 직접 부를 수 없는 거래소 주소(브라우저 보안 정책)를 대신 불러 준다.
   아무 주소나 대신 부르지 않도록 정해 둔 공개 시세 경로만 허용한다.
 - 실시간 체결·호가는 브라우저가 업비트 웹소켓에 직접 연결한다(이 서버를 거치지 않음).
-- /api/account: 계좌 정보. 지금은 **모의 계좌**(crypto_live/account.json, 없으면 static/mock_account.json).
 - --lan 이면 다른 기기는 PIN 을 입력해야 들어올 수 있다. 이 컴퓨터에서 여는 것은 PIN 없이 된다.
 - --public 은 인터넷 서버용(HTTPS 터널 뒤): **모든 접속에 접속 코드를 묻는다**(터널을 거치면 모두 이 컴퓨터에서 온 것처럼
   보이므로 "이 컴퓨터면 통과"를 끈다). 코드는 12자리로 길게 만들고, 쿠키는 HTTPS 에서만 보낸다. 127.0.0.1 에서만 듣는다.
@@ -43,7 +42,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 STATIC = HERE / "static"
-ACCOUNT_FILES = [HERE / "account.json", STATIC / "mock_account.json"]
 PIN_FILE = HERE / ".pin"
 SESSION_FILE = HERE / ".sessions.json"  # 로그인 유지용(토큰 자체가 아니라 되돌릴 수 없는 값만)
 READ_KEY_FILE = HERE / ".readkey"  # 읽기 전용 열쇠의 sha256. 요청마다 읽으므로 바꾸거나 지우면 바로 적용된다
@@ -210,9 +208,9 @@ class Handler(SimpleHTTPRequestHandler):
         length = min(int(self.headers.get("Content-Length", 0) or 0), 2048)
         form = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         pin = (form.get("pin") or [""])[0].strip()
-        nxt = (form.get("next") or ["/account.html"])[0]
+        nxt = (form.get("next") or ["/paper.html"])[0]
         if not nxt.startswith("/") or nxt.startswith("//"):
-            nxt = "/account.html"
+            nxt = "/paper.html"
         with LOCK:
             locked = FAILS["until"] > time.time()
         if locked:
@@ -242,10 +240,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._share()
         if not self._guard(path):
             return
-        if path == "/":
+        if path in ("/", "/account.html"):  # 없앤 화면의 옛 즐겨찾기도 여기로
             return self._redirect("/paper.html")
-        if path == "/api/account":
-            return self._account()
         if path == "/api/server":
             return self._json(HTTPStatus.OK, {"lan": LAN, "local": self._is_local() and not PUBLIC})
         if path.startswith("/api/paper/"):
@@ -257,18 +253,6 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/"):
             return self._json(HTTPStatus.NOT_FOUND, {"error": "알 수 없는 요청입니다"})
         return super().do_GET()
-
-    # ── 계좌 (지금은 모의) ──
-    def _account(self):
-        for f in ACCOUNT_FILES:
-            if f.exists():
-                try:
-                    data = json.loads(f.read_text(encoding="utf-8"))
-                except json.JSONDecodeError as e:
-                    return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"{f.name} 형식 오류: {e}"})
-                data["source"] = f.name
-                return self._json(HTTPStatus.OK, data)
-        return self._json(HTTPStatus.NOT_FOUND, {"error": "계좌 파일이 없습니다"})
 
     # ── #33 사람 판단 (모의 투자 기록에 남길 뿐, 주문 아님) ──
     def _override(self):

@@ -53,7 +53,7 @@ def get(url, cookie=None):
 
 
 def login(base, pin):
-    data = urllib.parse.urlencode({"pin": pin, "next": "/account.html"}).encode()
+    data = urllib.parse.urlencode({"pin": pin, "next": "/paper.html"}).encode()
     try:
         with OPENER.open(urllib.request.Request(f"{base}/login", data=data)) as r:
             return r.status, dict(r.headers)
@@ -63,9 +63,9 @@ def login(base, pin):
 
 def test_pages_and_api_locked_without_pin(remote_server):
     _, base = remote_server
-    status, headers, _ = get(f"{base}/account.html")
+    status, headers, _ = get(f"{base}/paper.html")
     assert status == 303 and headers["Location"].startswith("/login.html")
-    assert get(f"{base}/api/account")[0] == 401
+    assert get(f"{base}/api/server")[0] == 401
     assert get(f"{base}/login.html")[0] == 200  # PIN 화면은 열려 있어야 함
     assert get(f"{base}/styles.css")[0] == 200
 
@@ -83,12 +83,12 @@ def test_wrong_pin_rejected_and_lockout(remote_server):
 def test_correct_pin_gives_session(remote_server):
     _, base = remote_server
     status, headers = login(base, "246810")
-    assert status == 303 and headers["Location"] == "/account.html"
+    assert status == 303 and headers["Location"] == "/paper.html"
     cookie = headers["Set-Cookie"].split(";")[0]
     assert "HttpOnly" in headers["Set-Cookie"] and "SameSite=Strict" in headers["Set-Cookie"]
-    status, _, body = get(f"{base}/api/account", cookie)
-    assert status == 200 and b"events" in body
-    assert get(f"{base}/api/account", "cl_session=guessed-token")[0] == 401
+    status, _, body = get(f"{base}/api/server", cookie)
+    assert status == 200 and b"lan" in body
+    assert get(f"{base}/api/server", "cl_session=guessed-token")[0] == 401
 
 
 def test_only_public_quote_paths_are_relayed(remote_server):
@@ -107,7 +107,7 @@ def test_open_redirect_blocked(remote_server):
             loc = r.headers["Location"]
     except urllib.error.HTTPError as e:
         loc = e.headers["Location"]
-    assert loc == "/account.html"
+    assert loc == "/paper.html"
 
 
 @pytest.fixture()
