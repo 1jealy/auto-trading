@@ -66,7 +66,7 @@ SESSION_COOKIE = "cl_session"
 SESSION_DAYS = 30
 OPEN_PATHS = {"/login", "/login.html", "/styles.css", "/manifest.webmanifest"}
 OPEN_PREFIXES = ("/icons/",)
-READ_PATHS = {f"/api/paper/{x}" for x in ("summary", "coins", "ipo", "tape", "trades", "trade", "table", "health")}  # 열쇠로 열리는 전부(GET)
+READ_PATHS = {f"/api/paper/{x}" for x in ("summary", "coins", "ipo", "listing", "tape", "trades", "trade", "table", "health")}  # 열쇠로 열리는 전부(GET)
 
 
 def load_pin(length: int = 6) -> str:
@@ -386,6 +386,11 @@ class Handler(SimpleHTTPRequestHandler):
                 from autotrade.paper.store import read_json
 
                 return self._json(HTTPStatus.OK, ipo_cal.with_phase(read_json(ipo_cal.IPO_PATH)) or {"t": None, "rows": []})
+            if what == "listing":  # #44 상장 기록(1분마다 엔진이 새로 쓴다)
+                from autotrade.paper.listing import LISTING_PATH
+                from autotrade.paper.store import read_json
+
+                return self._json(HTTPStatus.OK, read_json(LISTING_PATH) or {"t": None, "rows": []})
             if what == "tape":  # 실시간 그래프: 새로 생긴 점만 (엔진이 메모리에 들고 있는 것)
                 from autotrade.paper.feeds import COINS
                 from autotrade.paper.view import live_tape

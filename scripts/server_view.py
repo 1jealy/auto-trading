@@ -71,6 +71,9 @@ def overview(h: dict, s: dict) -> str:
         out.append(f"[단타 {k}] 거래 {v['n']}건 = 사건 {v['n_events']}회 / 채점 {v['rules']['min_events']}회 · t값 {'—' if v.get('t') is None else round(v['t'], 2)} · 비용 차감 전 {pct(v.get('mean_gross'), 3)}")
     logs = ((s.get("slow") or {}).get("items") or {}).get("s33", {}).get("overrides") or []
     out.append(f"[내 판단] {len(logs)}회" + "".join(f"\n  {when(o['t'])} {o['coin']} {({1: '들고 가기', -1: '사지 않기', 0: '규칙대로'})[o['action']]} · {o['reason']}" for o in logs[-5:]))
+    l = s.get("listing")
+    if l:
+        out.append(f"[상장 #44] 끝난 거래 {l['n']}건 · 평균 {pct(l.get('mean'))} · 놓침 {l['missed']}건" + "".join(f"\n  {r['market']} {r['state']}" for r in l["active"]))
     n = s.get("news")
     if n:
         a = (n.get("asks") or {}).get("last_error")
@@ -91,7 +94,7 @@ def pages(path: str, field: str, cursor: str, /, **q):
 def main(argv: list[str]) -> None:
     if not argv:
         print(overview(fetch("health"), fetch("summary")))
-    elif argv[0] in ("summary", "health", "coins", "ipo"):
+    elif argv[0] in ("summary", "health", "coins", "ipo", "listing"):
         print(json.dumps(fetch(argv[0]), ensure_ascii=False))
     elif argv[0] == "table" and len(argv) == 2:
         for r in pages("table", "rows", "after", name=argv[1]):

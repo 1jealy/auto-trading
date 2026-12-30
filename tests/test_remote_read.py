@@ -69,7 +69,7 @@ def test_key_opens_only_the_records(server):
     mod, store, base = server
     set_key(mod)
     good = f"Bearer {KEY}"
-    for path in ("summary", "health", "coins", "ipo", "tape", "trades", "table?name=decisions"):
+    for path in ("summary", "health", "coins", "ipo", "listing", "tape", "trades", "table?name=decisions", "table?name=listing44"):
         assert call(f"{base}/api/paper/{path}", good)[0] == 200, path
     for path in ("/api/account", "/api/server", "/api/upbit/ticker?markets=KRW-BTC", "/api/coinone/orderbook/BTC", "/api/arb", "/api/paper/", "/api/paper/../account"):
         assert call(f"{base}{path}", good)[0] == 401, path

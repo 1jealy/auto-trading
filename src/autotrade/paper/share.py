@@ -2,7 +2,7 @@
 
 같은 화면을 두 곳에서 쓴다: 서버의 /share(page)와, 한 시간마다 공개 시세로 다시 계산하는 깃허브 공개 주소(scripts/build_public.py).
 
-- **보여 줄 것만 골라 담는다**(public_rows·public_curve·public_daily·public_market·public_ipo). 성적표(view.scoreboard)에 새 항목이 생겨도 저절로 나오지 않는다.
+- **보여 줄 것만 골라 담는다**(public_rows·public_curve·public_daily·public_market·public_ipo·public_listing). 성적표(view.scoreboard)에 새 항목이 생겨도 저절로 나오지 않는다.
   보이는 것: 전략 이름과 한 줄 설명, 시작일·판정일, 날짜별 수익률(비율만, 금액 없음), 비교 기준보다 얼마나, 가장 크게 떨어졌을 때, 거래 횟수,
   누구나 볼 수 있는 시장 숫자와 규칙의 기준값, 공모주 기록의 개수, 고정된 자료(share_text.py: 지난 시험 결과).
   안 보이는 것: 들고 있는 종목·회사 이름, 내 판단과 이유, 계좌, 뉴스, 실시간 단타, 오류 내용, #36(view.HIDE_HOME).
@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from html import escape
 
 from autotrade.paper.ipo_cal import IPO_PATH
+from autotrade.paper.listing import LISTING_PATH
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL
 from autotrade.paper import slow
 from autotrade.paper.share_text import ABOUT, IPO_YEARS, JUDGE, JUDGE_NOTE, NUMBERS, PAST, SHORT, TRIES, VERDICT
@@ -128,6 +129,12 @@ def public_ipo(data: dict | None) -> dict:
     """공모주 기록은 개수만(회사 이름은 담지 않는다)."""
     s = ((data or {}).get("score") or {}).get("all") or {}
     return {"done": int(s.get("n") or 0), "loss": int(s.get("loss") or 0)}
+
+
+def public_listing(data: dict | None) -> dict:
+    """#44 상장 기록은 개수와 비율만(코인 이름과 보유 여부는 담지 않는다). 끝나고 굳힌 거래만 센다."""
+    s = (data or {}).get("score") or {}
+    return {k: s.get(k) for k in ("n", "missed", "mean", "win", "worst", "fund", "slip", "equity")}
 
 
 # ── 글자 ──
@@ -347,8 +354,18 @@ def _ipo(ipo: dict) -> str:
             f'{_table(["연도", "전체 청약", "선별 청약"], body, "공모주 순이익", "ipo")}<p class="sub">최소 수량만 청약해 상장일 아침에 전량 매도한 경우입니다. {now}</p></section>')
 
 
+def _listing(x: dict) -> str:
+    n = x.get("n") or 0
+    real = [str(n) + "건"] + ([_pct2(x["mean"]), f"{x['win'] * 100:.0f}%", _pct(x["worst"]), _pct2(x["fund"]), f"{x['slip'] * 100:.2f}%", _pct(x["equity"])] if n else ["–"] * 6)
+    old = ["130건", "+3.59%", "70%", "−33.2%", "−2.08%", "0.20% (가정)", "연평균 +7.0%"]
+    names = ["거래", "거래당 평균 (비용·펀딩비 차감)", "이긴 비율", "최악의 거래", "펀딩비 평균", "체결 손해 (한쪽)", "계좌 수익률 (1회 10%)"]
+    body = [f'<tr><th scope="row">{a}</th><td>{b}</td><td>{c}</td></tr>' for a, b, c in zip(names, old, real)]
+    return (f'<section><h2>#44 원화 상장날 해외 선물 매도 <span>2026년 12월 31일 시작</span></h2>{_table(["항목", "과거 시험", "모의 기록"], body, "상장 기록", "ipo")}'
+            '<p class="sub">업비트 원화 시장 첫 체결 5분 뒤 매도하고 24시간 뒤 정리합니다. 모의 기록은 실제 호가창과 실제 정산된 펀딩비로 계산합니다. 판정은 2027년 12월 31일(30건 미만이면 30건이 되는 날)입니다.</p></section>')
+
+
 def render(rows: list[dict], updated: float | None, now: float, curves: dict[str, list] | None = None, ipo: dict | None = None,
-           daily: dict | None = None, market: dict | None = None, public: bool = False) -> str:
+           daily: dict | None = None, market: dict | None = None, public: bool = False, listing: dict | None = None) -> str:
     """public=True 는 깃허브 공개 주소용: 서버에만 있는 기록이 빠졌다는 말과 자료 내려받기가 붙는다."""
     today = _today(now)
     when = f"{_kst(updated)} 기준" if updated else "첫 계산 대기 중"
@@ -360,22 +377,22 @@ def render(rows: list[dict], updated: float | None, now: float, curves: dict[str
     parts = [groups or '<p class="sub">아직 기록이 없습니다.</p>', _fast(rows)]
     if soon:
         parts.append(f'<section><h2>시작 예정</h2>{soon}</section>')
-    parts += [_market(market or {"rows": [], "as_of": None}), _ipo(ipo or public_ipo(None)), _past()]
+    parts += [_market(market or {"rows": [], "as_of": None}), _ipo(ipo or public_ipo(None)), "" if public else _listing(listing or {}), _past()]
     if public:
         foot = (f'<p>자료 내려받기: <a href="daily.csv">날짜별 수익률 (CSV)</a> · 규칙과 상세 결과: <a href="{REPO}">깃허브 저장소</a></p>'
-                "<p>공개 시세로 1시간마다 다시 계산한 값입니다. 정식 기록은 별도 서버에 저장하므로 숫자가 조금 다를 수 있습니다. 서버에서만 기록하는 #16(뉴스), #17·#18(초 단위 매매), #33(사람 판단)은 제외했습니다.</p>")
+                "<p>공개 시세로 1시간마다 다시 계산한 값입니다. 정식 기록은 별도 서버에 저장하므로 숫자가 조금 다를 수 있습니다. 서버에서만 기록하는 #16(뉴스), #17·#18(초 단위 매매), #33(사람 판단), #44(상장)는 제외했습니다.</p>")
     else:
         foot = f'<p>10분마다 갱신합니다. 규칙과 상세 결과: <a href="{REPO}">깃허브 저장소</a></p>'
     return (_HTML.replace("{{icon}}", "icon.png" if public else "/icons/icon-192.png").replace("{{when}}", when).replace("{{tiles}}", _tiles(rows, today))
             .replace("{{foot}}", foot).replace("{{body}}", "".join(parts)))
 
 
-def build(scalp: dict, slow_data: dict | None, ipo: dict | None, now: float, public: bool = False, hide: frozenset = frozenset()) -> str:
+def build(scalp: dict, slow_data: dict | None, ipo: dict | None, now: float, public: bool = False, hide: frozenset = frozenset(), listing: dict | None = None) -> str:
     """계산해 둔 자료에서 골라 담아 화면 하나를 만든다."""
     items = (slow_data or {}).get("items") or {}
     rows = [r for r in public_rows(scoreboard(scalp, slow_data)) if r["key"] not in hide]
     curves = {r["key"]: public_curve(r, scalp, items) for r in rows}
-    return render(rows, (slow_data or {}).get("updated"), now, curves, public_ipo(ipo), public_daily(rows, items), public_market(items), public)
+    return render(rows, (slow_data or {}).get("updated"), now, curves, public_ipo(ipo), public_daily(rows, items), public_market(items), public, public_listing(listing))
 
 
 def page(store: Store, now: float | None = None) -> tuple[bytes, bytes]:
@@ -390,7 +407,7 @@ def page(store: Store, now: float | None = None) -> tuple[bytes, bytes]:
             return _PAGE["body"]
         scalp = {p.key: _scalp(store, p, OFFICIAL_SOURCE) for p in ((FORMAL, ALWAYS, EXTREME) if EXTREME_ON else (FORMAL, ALWAYS))}
         data = read_json(SLOW_PATH)
-        body = build(scalp, data, read_json(IPO_PATH), now).encode("utf-8")
+        body = build(scalp, data, read_json(IPO_PATH), now, listing=read_json(LISTING_PATH)).encode("utf-8")
         _PAGE.update(at=now, ttl=EVERY if data else EVERY_EMPTY, body=(body, gzip.compress(body, 6)))
         return _PAGE["body"]
     finally:

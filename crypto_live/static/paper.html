@@ -55,6 +55,7 @@
     <a href="#slow" data-view="slow">전략별</a>
     <a href="#scalp" data-view="scalp">단타</a>
     <a href="#ipo" data-view="ipo">공모주</a>
+    <a href="#listing" data-view="listing">상장</a>
     <a href="#news" data-view="news">뉴스</a>
     <a href="/arb">차익</a>
   </nav>
@@ -78,6 +79,7 @@
         <aside class="home-side">
           <a class="card judge-call" href="#judge" id="judge-call"></a>
           <a class="card ipo-call" href="#ipo" id="ipo-call" hidden></a>
+          <a class="card ipo-call" href="#listing" id="listing-call" hidden></a>
           <section class="card" aria-labelledby="recent-h">
             <h3 class="card-title" id="recent-h">최근 거래</h3>
             <ul class="recent" id="recent"></ul>
@@ -220,6 +222,26 @@
         <summary><b>선정 기준과 청약 방법</b><span>처음 이용 시 확인</span></summary>
         <div id="ipo-how"></div>
       </details>
+    </section>
+
+    <!-- #44 상장 기록 -->
+    <section class="view" data-view="listing" hidden>
+      <header class="lead">
+        <h2 id="listing-line">상장 기록 불러오는 중</h2>
+        <p>업비트 원화 시장에 새 코인이 열리고 첫 체결 5분 뒤, 그 코인의 OKX 선물을 매도해 24시간 뒤 정리합니다. 실제 호가창과 실제 펀딩비로 기록하는 모의 투자이며 주문은 내지 않습니다.</p>
+      </header>
+      <section class="card" aria-labelledby="listing-now-h">
+        <h3 class="card-title" id="listing-now-h">진행 중</h3>
+        <ul class="ipo-list" id="listing-now"></ul>
+      </section>
+      <section class="card" aria-labelledby="listing-score-h">
+        <h3 class="card-title" id="listing-score-h">성적과 판정 기준</h3>
+        <div id="listing-score"></div>
+      </section>
+      <section class="card" aria-labelledby="listing-done-h">
+        <h3 class="card-title" id="listing-done-h">지난 상장</h3>
+        <div class="table-scroll" id="listing-done"></div>
+      </section>
     </section>
 
     <!-- #16 뉴스 -->

@@ -141,6 +141,11 @@ function renderHome(d) {
     $("ipo-call").hidden = !ip;
     if (ip) $("ipo-call").innerHTML = `<h3 class="card-title">공모주</h3><p>${ip.phase === "open" ? "청약 중" : "다음 청약"} <b>${esc(ip.name)}</b></p><p>${ipoDays(ip)} ${ipoChip(ip)}</p>`;
   }
+  const ls = d.listing;
+  if (changed("listing-call", ls && [ls.active, ls.n])) {
+    $("listing-call").hidden = !ls;
+    if (ls) $("listing-call").innerHTML = `<h3 class="card-title">상장 #44</h3><p>${ls.active.length ? ls.active.map((r) => `<b>${esc(r.market.slice(4))}</b> ${LIST_SAY[r.state]}`).join(", ") : "새 상장 대기 중"}</p><p>끝난 거래 <b>${ls.n}건</b>${ls.n ? ` · 평균 <b data-dir="${dirOf(ls.mean)}">${pct(ls.mean, 1)}</b>` : ""}</p>`;
+  }
   const nx = d.slow && d.slow.next;
   if (nx && changed("next", nx)) {
     const groups = {};
@@ -730,6 +735,34 @@ function renderIpo(d) {
     <p class="fine-note">'청약/건너뛰기'는 두 값이 모두 나온 시점에 확정하며 이후 고치지 않습니다. 일정은 바뀔 수 있으므로 청약 전에 증권사 앱에서 날짜와 공모가를 확인해야 합니다. 투자 권유가 아닙니다. 마지막 수신 ${clock(x.t, true).slice(0, -3)}</p>`;
 }
 
+/* ── #44 상장 기록 ── */
+const LIST_SAY = { wait: "첫 체결 대기", ready: "매도 대기", open: "매도 보유 중" };
+const listDay = (t) => clock(t, true).slice(0, -3);
+async function loadListing(d) {
+  const at = d.listing && d.listing.stamp;
+  if (!at || S.listingAt === at || S.listingBusy) return;
+  S.listingBusy = true;
+  try { S.listing = await getJSON("/api/paper/listing"); S.listingAt = at; if (S.view === "listing") renderListing(S.data); } catch { /* 다음 번에 다시 */ } finally { S.listingBusy = false; }
+}
+function renderListing(d) {
+  loadListing(d);
+  const x = S.listing;
+  if (!x || !x.t) { $("listing-line").textContent = "상장 기록 준비 중 · 약 1분 소요"; return; }
+  if (!changed("listing", S.listingAt)) return;
+  const now = x.rows.filter((r) => LIST_SAY[r.state]), done = x.rows.filter((r) => !LIST_SAY[r.state]), s = x.score, dir = (v, n = 1) => `<b data-dir="${dirOf(v)}">${pct(v, n)}</b>`;
+  $("listing-line").textContent = now.length ? now.map((r) => `${r.market.slice(4)} ${LIST_SAY[r.state]}`).join(", ") : "새 원화 상장 대기 중";
+  $("listing-now").innerHTML = now.map((r) => `<li class="ipo-item"><p class="ipo-when"><b>${r.state === "open" ? "정리까지" : r.state === "ready" ? "매도까지" : "발견"}</b><small ${r.t0 ? `data-until="${r.t0 + 300 + (r.state === "open" ? 86400 : 0)}"` : ""}>${listDay(r.t0 || r.seen)}</small></p>
+    <div class="ipo-what"><h4>${esc(r.market.slice(4))}</h4><p>${r.state === "wait" ? "업비트 목록에 등록됨. 첫 체결이 생기면 5분 뒤 매도" : `첫 체결 ${listDay(r.t0)}`}${r.state === "open" ? ` · 매도가 ${r.in_px} · 펀딩비 ${pct(r.fund || 0, 2)} (${r.fund_n || 0}회)` : ""}</p></div><span class="chip">${r.now_ret == null ? LIST_SAY[r.state] : dir(r.now_ret)}</span></li>`).join("") || `<li class="empty">진행 중인 상장 없음</li>`;
+  const names = ["평균 수익 0 초과", "상위 3건 제외 평균 0 초과", "비트코인 매도보다 우수", "체결 손해 한쪽 0.2% 이하", "과거 130건과 합친 t값 2.5 이상"];
+  const vals = s.n ? [pct(s.mean, 2), pct(s.rest, 2), pct(s.excess, 2), pct(s.slip, 2, false), s.t_all == null ? "—" : num(s.t_all, 2)] : [];
+  $("listing-score").innerHTML = `<div class="table-scroll"><table class="cost tbl-s"><thead><tr><th scope="col">판정 기준</th><th scope="col">과거 시험</th><th scope="col">모의 기록</th><th scope="col">지금</th></tr></thead><tbody>${names.map((n, i) =>
+    `<tr><th scope="row">${n}</th><td>${["+3.59%", "—", "+3.71%", "0.2% 가정", "2.77"][i]}</td><td>${s.n ? vals[i] : "—"}</td><td>${s.n && vals[i] !== "—" ? (s.checks[i] ? "충족" : "미달") : "—"}</td></tr>`).join("")}</tbody></table></div>
+    <p class="fine-note">확정된 거래 ${s.n}건, 놓침 ${s.missed}건${s.n ? `, 이긴 비율 ${pct(s.win, 0, false)}, 최악 ${pct(s.worst, 1)}, 평균 펀딩비 ${pct(s.fund, 2)}, 계좌 ${pct(s.equity, 1)}` : ""}. 판정은 ${+s.judge.slice(0, 4)}년 ${+s.judge.slice(5, 7)}월 ${+s.judge.slice(8)}일이며 ${s.need}건이 안 되면 ${s.need}건이 되는 날입니다. 통과해도 실제 투자를 권하는 뜻이 아닙니다.</p>`;
+  $("listing-done").innerHTML = done.length ? `<table class="cost tbl-s"><thead><tr><th scope="col">코인</th><th scope="col">수익률</th><th scope="col">펀딩비</th><th scope="col">매도가</th><th scope="col">정리가</th><th scope="col">비고</th></tr></thead><tbody>${done.slice(0, 40).map((r) =>
+    `<tr><th scope="row">${esc(r.market.slice(4))}<br><small>${listDay(r.t0 || r.seen)}</small></th><td>${r.ret == null ? "—" : dir(r.ret)}</td><td>${r.fund == null ? "—" : `${pct(r.fund, 2)}<br><small>${r.fund_n}회</small>`}</td><td>${r.in_px == null ? "—" : +r.in_px.toPrecision(5)}</td><td>${r.out_px == null ? "—" : +r.out_px.toPrecision(5)}</td><td>${r.state === "skip" ? `대상 아님: ${esc(r.why)}` : r.state === "missed" ? `놓침: ${esc(r.why || "")}` : `${esc(r.reason)}${r.final ? "" : " · 펀딩비 확인 중"}${r.book ? "" : " · 호가 없음"}`}</td></tr>`).join("")}</tbody></table>` : `<p class="empty">기록 없음. 2026년 12월 31일 오전 9시 이후 첫 체결된 상장부터 기록합니다.</p>`;
+  tick();
+}
+
 /* ── 돌리기 ── */
 function tick() {
   const now = Date.now() / 1000;
@@ -746,6 +779,7 @@ const VIEWS = {
     renderLive(d); renderScalp(d, S.scalp); renderRadar(d); renderCosts(d);
   },
   ipo: renderIpo,
+  listing: renderListing,
   news: renderNews,
 };
 /** 주소의 # 뒤를 읽어 화면을 고른다. 예: #slow/s12, #scalp/s17 */

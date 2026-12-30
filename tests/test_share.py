@@ -13,7 +13,7 @@ from autotrade.paper.share_text import JUDGE, NUMBERS, PAST, SHORT, TRIES
 from autotrade.paper.store import Store, write_json
 from test_crypto_server import get, public_server, remote_server  # noqa: F401
 
-SECRET = ("비밀회사", "비밀이유", "비밀오류", "비밀뉴스", "비밀이름표")
+SECRET = ("비밀회사", "비밀코인", "비밀이유", "비밀오류", "비밀뉴스", "비밀이름표")
 
 
 def _item(key, name, kind="strategy", ret=0.01, controls=(), trades=1, **more):
@@ -28,6 +28,9 @@ def _item(key, name, kind="strategy", ret=0.01, controls=(), trades=1, **more):
 def data(monkeypatch, tmp_path):
     monkeypatch.setattr(share, "SLOW_PATH", tmp_path / "slow.json")
     monkeypatch.setattr(share, "IPO_PATH", tmp_path / "ipo.json")
+    monkeypatch.setattr(share, "LISTING_PATH", tmp_path / "listing.json")
+    write_json(tmp_path / "listing.json", {"rows": [{"market": "KRW-비밀코인", "state": "open"}], "errors": {"KRW-비밀코인": "x"},
+                                           "score": {"n": 2, "missed": 1, "mean": 0.031, "win": 0.5, "worst": -0.1, "fund": -0.02, "slip": 0.001, "equity": 0.006}})
     write_json(tmp_path / "ipo.json", {"rows": [{"name": "비밀회사"}], "score": {"all": {"n": 4, "loss": 1, "won": 777_777, "known": 4}}})
     monkeypatch.setattr(share, "_PAGE", {"at": 0.0, "ttl": 0.0, "body": None})
     monkeypatch.setattr(view, "_CACHE", {})
@@ -56,6 +59,13 @@ def test_real_company_names_never_appear(data):
     html = share.page(data, now=1_798_200_100.0)[0].decode()
     assert not [n for g in ("exempt", "other") for n in slow.exempt_list(g).values() if n in html]
     assert set(share.ABOUT) >= {k for k, s in slow.SPECS.items() if s.kind == "strategy"} - view.HIDE_HOME  # 새 전략이 설명 없이 나오지 않게
+
+
+def test_listing_record_shows_rates_only(data):
+    html = share.page(data, now=1_798_200_100.0)[0].decode()
+    assert "+3.10%" in html and "#44 원화 상장날 해외 선물 매도" in html and "비밀코인" not in html
+    assert set(share.public_listing({"score": {"n": 1, "why": "x"}, "rows": [1]})) == {"n", "missed", "mean", "win", "worst", "fund", "slip", "equity"}
+    assert "#44 원화 상장날 해외 선물 매도" not in share.build({}, None, None, 1_798_200_100.0, public=True)  # 서버에만 있는 기록
 
 
 def test_public_rows_is_a_whitelist():

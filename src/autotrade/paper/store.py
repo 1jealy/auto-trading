@@ -30,6 +30,7 @@ TABLES = {
     "uptime": "start, last, source",
     "skips": "key, coin, source, t, why, move, lag",
     "ipo": 'name, sub, "end", pick, offer, top, lock, mid, decided, late, listed, open, shares',
+    "listing44": "market, state, seen, t0, inst, why, size, in_t, in_px, in_mid, out_t, out_px, out_mid, reason, book, fund, fund_n, ret, bench, final, detail",
     "news_answers": "link, code, positive_new, strength, reason, signal, why_not, t_answer",
 }
 EVENT_BUCKET = 60.0  # #21 은 신호가 끊임없이 이어져 이어 붙이기로는 사건이 안 나뉘므로, 신호 시각을 60초 칸으로 나눠 센다
@@ -63,6 +64,10 @@ CREATE TABLE IF NOT EXISTS news_answers (link TEXT PRIMARY KEY, ask_id INTEGER, 
   strength INTEGER, reason TEXT, signal INTEGER, why_not TEXT, t_answer REAL, answer TEXT);
 CREATE TABLE IF NOT EXISTS ipo (name TEXT, sub TEXT, "end" TEXT, pick INTEGER, offer REAL, top REAL, lock REAL, mid REAL, decided REAL,
   late INTEGER, listed TEXT, open REAL, shares REAL, PRIMARY KEY (name, sub));
+CREATE TABLE IF NOT EXISTS listing_seen (market TEXT PRIMARY KEY, t REAL);
+CREATE TABLE IF NOT EXISTS listing44 (market TEXT PRIMARY KEY, state TEXT, seen REAL, t0 REAL, inst TEXT, unit REAL, why TEXT, size REAL,
+  in_t REAL, in_px REAL, in_mid REAL, btc_in REAL, checked REAL, out_t REAL, out_px REAL, out_mid REAL, reason TEXT, book INTEGER, btc_out REAL,
+  fund REAL, fund_n INTEGER, ret REAL, bench REAL, final INTEGER, detail TEXT);
 """
 
 
@@ -196,6 +201,29 @@ class Store:
 
     # ── 읽기 (화면) ──
     # ── #16 뉴스 ──
+    # ── #44 상장 기록 ──
+    def listing_seen(self) -> set[str]:
+        return {r["market"] for r in self._rows("SELECT market FROM listing_seen")}
+
+    def listing_found(self, markets: list[str], new: list[str], t: float) -> None:
+        """본 마켓을 적고, 새 마켓은 '첫 체결 기다림'으로 올린다."""
+        with self.lock:
+            self.db.executemany("INSERT OR IGNORE INTO listing_seen (market, t) VALUES (?,?)", [(m, t) for m in markets])
+            self.db.executemany("INSERT OR IGNORE INTO listing44 (market, state, seen, final) VALUES (?, 'wait', ?, 0)", [(m, t) for m in new])
+            self.db.commit()
+
+    def listing_rows(self, active: bool = False) -> list[dict]:
+        """active: 아직 할 일이 남은 것(기다림·보유 중·펀딩비 확인 전)."""
+        more = " WHERE state IN ('wait','ready','open') OR (state='closed' AND final=0)" if active else ""
+        return [dict(r) for r in self._rows(f"SELECT * FROM listing44{more} ORDER BY seen")]
+
+    def listing_set(self, market: str, **v) -> None:
+        """들어간 값과 나온 값은 한 번 적으면 고치지 않는다."""
+        guard = " AND in_t IS NULL" if "in_t" in v else " AND out_t IS NULL" if "out_t" in v else ""
+        with self.lock:
+            self.db.execute(f"UPDATE listing44 SET {', '.join(f'{k}=?' for k in v)} WHERE market=?{guard}", (*v.values(), market))
+            self.db.commit()
+
     def news_add(self, items: list[dict]) -> list[dict]:
         """처음 보는 기사만 저장하고 돌려준다(링크 기준)."""
         new = []

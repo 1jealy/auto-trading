@@ -54,6 +54,9 @@
 - **#39 공모주 달력(`paper/ipo_cal.py`, 화면 `#ipo`)**: 두 시간마다 38커뮤니케이션 공개 표를 받아 '청약/건너뛰기'를 정하고 `paper.db` ipo 표에 한 번만 굳힌다(고치지 않음).
   고르는 식은 과거 시험과 같은 `ipo.picks` 하나만 쓴다. 판정은 2027-12-31 청약분까지. 받은 주식 수는 DART 공식 API 로만(서버 `.env`의 `DART_API_KEY`, 없으면 1주당 금액만).
   DART 웹 화면(`/dsaf001/main.do`·`/report/viewer.do`)은 robots.txt 가 자동 접속을 금지하므로 `DartClient.document_web`을 새로 쓰지 말 것.
+- **#44 상장 기록(`paper/listing.py`, 화면 `#listing`)**: 1분마다 업비트 마켓 목록을 보고, 새 원화 마켓은 **첫 1분봉(=첫 체결)이 생길 때까지 기다렸다가** 5분 뒤 OKX 선물 매도로 적는다. 목록에 올라온 때를 상장 시각으로 쓰지 말 것.
+  체결은 OKX 호가창을 채운 평균값, 펀딩비는 정산 내역의 `realizedRate` 모든 회차(간격을 가정하지 않음). `paper.db` listing44 표에 한 번만 쓰고 고치지 않는다. `past44.csv`는 판정 5번용 과거 130건(고정).
+  공개 화면에는 개수·비율만(`share.public_listing`). 규칙·판정은 `docs/experiments.md`의 '#44 앞으로의 기록'.
 - #21(코인 171개 단타)은 시작 전에 취소했다: `scalp.EXTREME_ON=False`. 코드·코인 목록(`scalp_universe.txt`)은 남아 있고, #17·#18 은 `ScalpParams.coins`(기본 4코인)로 코인을 묶어 둔다.
 - 단타 체결은 신호를 본 호가창이 아니라 **0.2초 뒤 새로 받은 호가창**으로 계산한다(`Scalper.on_book`). 이 순서를 바꾸지 말 것.
 - 느린 전략은 저장한 상태 없이 시작일 이후 시세로 매번 다시 계산한다(`slow.replay` → `run_backtest`). 아직 안 끝난 오늘 봉은
@@ -70,16 +73,16 @@
   서버는 `server.py --public --engine`: 127.0.0.1 에서만 듣고 **모든 접속에 접속 코드**를 묻는다(터널 뒤라 '이 컴퓨터면 통과'를 끔).
   임시 화면용 허깅페이스 Spaces: `deploy/hf/Dockerfile`(`--host=0.0.0.0`, 코드는 Secret `CRYPTO_LIVE_PIN`). 재시작하면 기록이 지워지므로 정식 기록용은 아님.
 - **공개 화면(`paper/share.py`)은 접속 코드 없이 누구나 본다.** 같은 화면을 두 곳에서 쓴다: 서버의 `/share`와 깃허브 공개 주소 https://1jealy.github.io/auto-trading/.
-  글보다 **숫자(표)**를 먼저 보인다. 말투는 **명사형 종결이나 합쇼체로 짧게**(README 도 같다. '~해요'를 쓰면 테스트가 막는다). 보일 항목은 `public_rows`·`public_curve`·`public_daily`(비율만, 금액 없음)·`public_market`(시장 숫자와 사는 기준)·`public_ipo`(개수만)에서만 고른다:
+  글보다 **숫자(표)**를 먼저 보인다. 말투는 **명사형 종결이나 합쇼체로 짧게**(README 도 같다. '~해요'를 쓰면 테스트가 막는다). 보일 항목은 `public_rows`·`public_curve`·`public_daily`(비율만, 금액 없음)·`public_market`(시장 숫자와 사는 기준)·`public_ipo`(개수만)·`public_listing`(#44, 개수·비율만)에서만 고른다:
   보유 종목·회사 이름·내 판단·이유·계좌·뉴스·실시간 단타·오류 내용·#36은 넣지 말 것. 서버는 10분에 한 번만 만들고, 버튼이나 쓰는 기능을 붙이지 않는다.
   #33 은 날짜별 값과 최대 하락도 안 보인다(`NO_CURVE`, 판단이 드러남). 스크립트는 못 쓴다(보안 설정이 막음): 그래프는 그림으로 그린다.
   지난 시험 결과와 숫자는 `paper/share_text.py`의 고정된 자료다. **새 시도를 등록하면 `TRIES`, 판정이 나면 `PAST`·`NUMBERS`에 한 줄**을 더할 것(테스트가 `docs/experiments.md`·`README.md`와 견준다).
 - **깃허브 공개 주소**는 `.github/workflows/public-page.yml`이 한 시간마다 `scripts/build_public.py`로 만들어 `gh-pages` 가지에 올린다(커밋 하나만 두고 덮어씀).
-  서버 기록이 아니라 공개 시세로 다시 계산한 값이라 **판정에는 쓰지 않는다**. #33·#17·#18·#16은 서버에만 있어 뺀다. OKX 가 펀딩비를 3개월치만 주므로 그 가지의 `funding.csv`에 쌓는다(지우지 말 것).
+  서버 기록이 아니라 공개 시세로 다시 계산한 값이라 **판정에는 쓰지 않는다**. #33·#17·#18·#16·#44는 서버에만 있어 뺀다. OKX 가 펀딩비를 3개월치만 주므로 그 가지의 `funding.csv`에 쌓는다(지우지 말 것).
   못 받은 자료는 그 가지의 `status.json`과 커밋 글에 적힌다. 비밀 키를 넣지 않는다.
 - 화면(`crypto_live/static/paper.*`)은 그리기만 한다. 계산을 화면 쪽에 넣지 말 것.
   말투는 공개 화면과 같이 **명사형 종결이나 합쇼체로 짧게** 쓴다(변동성·최대 낙폭·기준 대비·현금 대기 중·매수/매도). '~해요'를 쓰면 테스트가 막는다. `/arb`·로그인·계좌·시세 화면도 같다.
-  화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#news` 로 나뉘고
+  화면은 `#home`·`#judge`(#33)·`#slow/키`·`#scalp/키`·`#ipo`(#39)·`#listing`(#44)·`#news` 로 나뉘고
   보이는 것만 그린다. 성적표는 `view.scoreboard`, #33 그래프 자료는 `slow.coin_charts` → `data/paper/coins10.json` → `/api/paper/coins`(표시용, 규칙에 쓰지 않음).
 - 단타 실시간 그래프: 엔진이 받은 시세를 `paper/tape.py`가 메모리에 10분만 들고 있고(파일·새 요청 없음), 화면이 보고 있을 때만 1초마다
   `/api/paper/tape?coin=&since=`로 **새 점만** 받는다. 거래에는 앞뒤 시세를 `detail.tape`로 같이 저장한다(다시 보기용, 판정에 안 씀).

@@ -7,6 +7,7 @@
 - 호가 비용 기록: 1분마다 업비트·코인원 호가창에서 100만·500만·1,000만 원을 사자마자 팔 때 잃는 비율.
 - 느린 전략(#12·#13·#14)과 대조군: 10분마다 시작일 이후 시세로 다시 계산해 slow.json 에 쓴다.
 - #39 공모주 달력: 두 시간마다 공개 표를 받아 ipo.json 에 쓴다(ipo_cal).
+- #44 상장 기록: 1분마다 업비트에 새 원화 마켓이 생겼는지 보고, 첫 체결 5분 뒤부터 24시간을 따라간다(listing).
 - #16 뉴스: 2분마다 RSS 를 받아 LLM 에 묻고(news.NewsWatcher), 10분마다 판정 계산을 news.json 에 쓴다.
 """
 
@@ -21,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 from autotrade.data import Prices, load_prices
-from autotrade.paper import ipo_cal, news, slow
+from autotrade.paper import ipo_cal, listing, news, slow
 from autotrade.paper.book import round_trip_cost
 from autotrade.paper.feeds import COINS, SOURCE_NAMES, Feeds, load_universe
 from autotrade.paper.scalp import ALWAYS, EXTREME, EXTREME_ON, FORMAL, Scalper
@@ -427,6 +428,30 @@ class Engine:
                 log("#39 공모주 달력 받기 실패:\n" + traceback.format_exc(limit=3))
             self.stop.wait(wait)
 
+    # #44 상장 기록: 별도 스레드. 새 상장이 없으면 1분에 한 번 목록만 본다
+    def listing_loop(self) -> None:
+        self.stop.wait(15)
+        w, last, wrote = listing.ListingShort(self.store), None, 0.0
+        while not self.stop.is_set():
+            wait = 10.0
+            try:
+                wait = w.step()
+                if w.errors:
+                    self.errors["listing"] = "; ".join(f"{k}: {v}" for k, v in w.errors.items())[:200]
+                else:
+                    self.errors.pop("listing", None)
+                rows = self.store.listing_rows()
+                now, stamp = time.time(), [(r["market"], r["state"], r["final"]) for r in rows]
+                if stamp != last:
+                    log("#44 상장 기록: " + ", ".join(f"{r['market']} {r['state']}" for r in rows[-3:]) if rows else "#44 상장 기록 시작")
+                if stamp != last or now - wrote >= 60:
+                    write_json(listing.LISTING_PATH, listing.summary(self.store, w.live, w.errors, now))
+                    last, wrote = stamp, now
+            except Exception as e:  # noqa: BLE001
+                self.errors["listing"] = f"{type(e).__name__}: {str(e)[:100]}"
+                log("#44 상장 기록 실패:\n" + traceback.format_exc(limit=3))
+            self.stop.wait(wait)
+
     def run(self) -> None:
         source = self.feeds.pick_source()
         log(f"해외 가격 출처: {SOURCE_NAMES[source]}" + ("" if source == OFFICIAL_SOURCE else
@@ -443,6 +468,7 @@ class Engine:
         threading.Thread(target=self.slow_loop, daemon=True, name="paper-slow").start()
         threading.Thread(target=self.news_loop, daemon=True, name="paper-news").start()
         threading.Thread(target=self.ipo_loop, daemon=True, name="paper-ipo").start()
+        threading.Thread(target=self.listing_loop, daemon=True, name="paper-listing").start()
 
         next_poll = time.time()
         last_upbit = last_beat = last_live = last_cost = 0.0
