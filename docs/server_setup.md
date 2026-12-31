@@ -74,22 +74,17 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
 #16은 서버에서 Claude Code(구독 로그인, Haiku)를 불러 기사를 읽습니다. 사용자가 고른 방식이라 추가 비용은 없지만,
 **평소 Claude 사용 한도를 함께 씁니다**(하루 수십 번, 한 번에 기사 최대 25건을 묶어 보냄).
 
-1. **내 컴퓨터(브라우저 있는 곳)** 에서 Claude Code 를 열고 `claude setup-token` → 화면에 나오는 1년짜리 토큰을 복사.
-   (토큰은 비밀번호와 같습니다. 채팅·커밋에 붙여 넣지 마세요.)
-2. **서버에서:**
+1. **서버에서** 아래 한 줄을 실행합니다. 설치, 로그인, 시험 호출, 다시 켜기까지 차례로 합니다.
    ```bash
-   curl -fsSL https://claude.ai/install.sh | bash          # Claude Code 설치 (~/.local/bin/claude)
-   nano ~/auto-trading/.env                                 # 아래 한 줄 넣고 저장
-   #   CLAUDE_CODE_OAUTH_TOKEN=복사한토큰
-   chmod 600 ~/auto-trading/.env
+   bash ~/auto-trading/deploy/news_setup.sh
    ```
-   `.env`에 `ANTHROPIC_API_KEY`가 있어도 엔진은 그 키를 쓰지 않고 구독 로그인으로 부릅니다.
-3. 서비스가 `.env`를 읽게 하기 — `deploy/install.sh`를 다시 실행하거나, 이미 설치한 서버라면:
-   ```bash
-   sudo sed -i '/^Environment=PYTHONUNBUFFERED=1/a EnvironmentFile=-/home/ubuntu/auto-trading/.env' /etc/systemd/system/coin-monitor.service
-   sudo systemctl daemon-reload && sudo systemctl restart coin-monitor
-   ```
-4. 확인: 모의 투자 화면 맨 아래 **#16 LLM 뉴스 스윙** 카드에 'LLM이 읽음' 숫자가 늘면 정상. 오류가 나면 카드에 빨간 줄로 나옵니다.
+2. 링크가 나오면 휴대폰이나 컴퓨터에서 열어 허용하고, 받은 코드를 서버 창에 붙여 넣습니다.
+3. `sk-ant-oat`로 시작하는 토큰이 나오면 복사해 붙여 넣고 엔터를 두 번 누릅니다. 붙여 넣은 글자는 보이지 않습니다.
+   **토큰은 비밀번호와 같습니다. 채팅·커밋에 붙여 넣지 않습니다.** 시험 호출에 성공해야 서버의 `.env`에 저장됩니다.
+4. 확인: '뉴스' 화면의 **LLM 판독** 숫자가 늘면 정상입니다. 오류가 나면 같은 화면에 빨간 줄로 나옵니다.
+
+- 토큰은 1년 동안 씁니다. 바꾸려면 같은 명령을 다시 실행하고, 멈추려면 `bash ~/auto-trading/deploy/news_setup.sh off`.
+- `.env`에 `ANTHROPIC_API_KEY`가 있어도 엔진은 그 키를 쓰지 않고 구독 로그인으로 부릅니다.
 
 ## 공모주 달력 (#39) — 준비할 것 없음
 

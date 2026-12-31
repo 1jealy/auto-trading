@@ -48,7 +48,7 @@
   규정 시행이 늦어지면 `slow.START_EXEMPT`만 옮긴다. 시작 전에는 시세를 받지 않고, 시작 뒤에는 세 시간에 한 번만 받는다(`run.small_prices`).
   코인 일봉은 `run.HISTORY_FROM`(시작 130일 전)부터 받는다 — '최근 N일'로 바꾸면 초반 결정이 잘린다.
   #15(DART 공시)는 백테스트에서 탈락(모의로 안 넘김). #16(LLM 뉴스)은 2026-11-16 모의 기록 시작
-  (`paper/news.py`, 서버 `.env`의 `CLAUDE_CODE_OAUTH_TOKEN` 필요, 준비는 `docs/server_setup.md`).
+  (`paper/news.py`, 서버 `.env`의 `CLAUDE_CODE_OAUTH_TOKEN` 필요, 준비는 서버에서 `deploy/news_setup.sh`. 판정 기간은 LLM 이 처음 답한 때부터).
 - **규칙·숫자는 `docs/experiments.md`에 등록한 것과 같아야 한다.** `scalp.py`의 `FORMAL`/`ALWAYS`, `slow.py`의 기준값을 바꾸면
   새 시도로 기록해야 한다.
 - **#39 공모주 달력(`paper/ipo_cal.py`, 화면 `#ipo`)**: 두 시간마다 38커뮤니케이션 공개 표를 받아 '청약/건너뛰기'를 정하고 `paper.db` ipo 표에 한 번만 굳힌다(고치지 않음).

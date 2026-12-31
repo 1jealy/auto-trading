@@ -211,6 +211,7 @@ def ask_claude_code(prompt: str, model: str = MODEL, timeout: float = 180.0) -> 
     구독 로그인). 서버에는 CLAUDE_CODE_OAUTH_TOKEN(claude setup-token)이 있어야 한다.
     """
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    env["DISABLE_AUTOUPDATER"] = "1"  # 작은 서버에서 읽는 도중 새 버전(수백 MB)을 받지 않게
     cwd = Path(tempfile.gettempdir()) / "autotrade-news-llm"
     cwd.mkdir(exist_ok=True)
     cmd = [claude_bin(), "-p", prompt, "--model", model, "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
@@ -352,3 +353,17 @@ def compute_summary(store: Store, now: float | None = None) -> dict:
         "rows": json.loads(t.tail(30).to_json(orient="records", date_format="iso", force_ascii=False)) if len(t) else [],
     }
     return out
+
+
+def check() -> int:
+    """준비 확인(deploy/news_setup.sh): 지어낸 기사 1건을 물어본다. 아무것도 저장하지 않는다."""
+    n = {"title": "가나다전자, 5천억 원 규모 장비 공급계약 체결", "summary": "지난해 매출의 80%에 해당하는 금액이다.", "candidates": [("999999", "가나다전자")]}
+    t = time.time()
+    a = ask_claude_code(build_prompt([n]))
+    good = a.ok and len(a.items) == 1 and a.items[0].get("company_code") == "999999"
+    print(f"정상: {time.time() - t:.0f}초 만에 답함" if good else f"실패: {a.error or '답 형식이 다름'}")
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(check())

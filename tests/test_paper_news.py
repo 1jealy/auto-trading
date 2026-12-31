@@ -1,9 +1,14 @@
 """#16 뉴스 엔진 테스트 (네트워크·LLM 없이)."""
 
 import json
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from autotrade.paper import news
 from autotrade.paper.news import Answer, NewsWatcher, match_companies, parse_rss, signals_for_sim, similar
@@ -130,3 +135,38 @@ def test_entry_day_rule():
     cal = pd.bdate_range("2026-11-10", "2026-11-20")
     entry = [cal[cal.searchsorted(d, side="right")] for d in s["date"]]
     assert [e.strftime("%m-%d") for e in entry] == ["11-16", "11-17", "11-16"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="리눅스 서버용 스크립트")
+def test_setup_script_saves_the_token_only_after_a_good_call(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    box, bin_, log, unit = tmp_path / "server", tmp_path / "bin", tmp_path / "calls", tmp_path / "unit"
+    box.mkdir(), bin_.mkdir()
+    unit.write_text("[Unit]\n[Service]\nUser=me\n")
+    env_file = box / ".env"
+    env_file.write_text("DART_API_KEY=keep")  # 마지막 줄바꿈 없음
+    good = "sk-ant-oat01-" + "A" * 95
+    fakes = {"sudo": 'exec "$@"', "systemctl": f'echo "$@" >> "{log}"', "claude": f'echo "claude $@" >> "{log}"',
+             "py": f'echo "$@" >> "{log}"; [ "$CLAUDE_CODE_OAUTH_TOKEN" = "{good}" ]'}
+    for name, body in fakes.items():
+        (bin_ / name).write_text("#!/usr/bin/env bash\n" + body + "\n")
+        (bin_ / name).chmod(0o755)
+    env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{bin_}:{os.environ['PATH']}", "AUTOTRADE_DIR": str(box), "NEWS_UNIT": str(unit), "NEWS_PYTHON": str(bin_ / "py")}
+
+    def run(typed, *a):
+        return subprocess.run(["bash", str(root / "deploy" / "news_setup.sh"), *a], env=env, input=typed, capture_output=True, text=True, timeout=30)
+
+    for bad in ("hello\n\n", "sk-ant-oat01-" + "B" * 95 + "\n\n"):  # 모양이 다름, 시험 호출 실패
+        assert run(bad).returncode == 1 and env_file.read_text() == "DART_API_KEY=keep"
+    assert "restart" not in log.read_text()
+
+    for _ in range(2):  # 두 줄로 나뉘어 붙어도 되고, 다시 실행해도 한 줄만 남는다
+        r = run(f"{good[:60]}\n {good[60:]}\n\n")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert env_file.read_text() == f"DART_API_KEY=keep\nCLAUDE_CODE_OAUTH_TOKEN={good}\n"
+    assert env_file.stat().st_mode & 0o077 == 0
+    assert good not in r.stdout + r.stderr + log.read_text()
+    assert unit.read_text().count(f"EnvironmentFile=-{env_file}") == 1 and "restart coin-monitor" in log.read_text()
+
+    assert run("", "off").returncode == 0 and env_file.read_text() == "DART_API_KEY=keep\n"
+    assert [p.name for p in box.iterdir()] == [".env"]
