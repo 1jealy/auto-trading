@@ -15,8 +15,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import requests
+from urllib3.util.retry import Retry
 
-from autotrade.new_perps import symbols
+from autotrade.new_perps import months, symbols
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "cache" / "forced"
 BASE = "https://data.binance.vision/data/futures/um"
@@ -30,7 +31,8 @@ GAP = 48  # 같은 코인은 4시간(5분봉 48개) 안에 다시 세지 않음
 
 def session(n: int) -> requests.Session:
     s = requests.Session()
-    s.mount("https://", requests.adapters.HTTPAdapter(pool_connections=n, pool_maxsize=n, max_retries=3))
+    wait = Retry(8, backoff_factor=1.0, status_forcelist=(429, 500, 502, 503, 504))  # 서버가 바쁘다고 하면 점점 길게 쉬었다 다시
+    s.mount("https://", requests.adapters.HTTPAdapter(pool_connections=n, pool_maxsize=n, max_retries=wait))
     return s
 
 
@@ -68,11 +70,13 @@ def universe() -> list[tuple[str, str]]:
 
 
 def fetch() -> None:
-    n = 32
+    n = 12
     s = session(n)
-    ms = [str(p) for p in pd.period_range(pd.Period(START) - 1, pd.Period(END) - 1, freq="M")]
+    ms = {str(p) for p in pd.period_range(pd.Period(START) - 1, pd.Period(END) - 1, freq="M")}
     with ThreadPoolExecutor(n) as ex:
-        jobs = [(c, m) for c in symbols(s) for m in ms]
+        names = symbols(s)
+        jobs = [(c, m) for c, have in zip(names, ex.map(lambda c: months(s, c), names)) for m in have if m in ms]  # 있는 달만 묻는다
+        print("코인", len(names), "일봉 파일", len(jobs), flush=True)
         list(ex.map(lambda a: keep(s, OUT / "d" / f"{a[0]}_{a[1]}.parquet", f"monthly/klines/{a[0]}/1d/{a[0]}-1d-{a[1]}.zip", [0, 7], ["t", "qv"]), jobs))
         u = universe()
         print("코인·달", len(u), flush=True)
