@@ -151,7 +151,7 @@ def test_no_server_address_or_key_is_committed():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split("\n")
     assert "crypto_live/.readkey" not in files
     for f in files:
-        if f.endswith((".py", ".md", ".sh", ".js", ".html", ".yml", ".json")) and (ROOT / f).exists():
+        if f.endswith((".py", ".md", ".sh", ".js", ".html", ".yml", ".json", ".java", ".kts", ".xml", ".properties")) and (ROOT / f).exists():
             t = (ROOT / f).read_text(encoding="utf-8")
             assert not re.search(r"[a-z0-9-]+\.tail[0-9a-f]{4,}\.ts\.net|[a-z]+(?:-[a-z]+){2,}\.trycloudflare\.com", t), f
 

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 웹 앱의 둥근 아이콘용 그림을 보이는 영역(108 중 72)에 맞춤 -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/icon" android:inset="16.6%" />

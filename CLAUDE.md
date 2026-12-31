@@ -14,6 +14,7 @@
 - `app/` — 결과 보기 앱(Streamlit). `실행.bat` 또는 `.venv/Scripts/python -m streamlit run app/app.py`
 - `src/autotrade/paper/` — 모의 투자(포워드 테스트) 엔진. 공개 시세만 읽고 가짜 체결을 기록한다(주문 기능 없음)
 - `crypto_live/` — 코인 모니터(모의 투자 화면. 내 계좌·시세 화면은 2026-12-31 삭제). `코인시세.bat` 이 화면 서버와 모의 투자 엔진을 함께 켠다
+- `android/` — 휴대폰 앱(APK). 서버 화면을 여는 껍데기일 뿐이라 화면을 고쳐도 다시 빌드하지 않는다. 주소와 서명 열쇠는 환경 변수로만 넣고(`COIN_SERVER_URL`·`COIN_KEYSTORE`·`COIN_KEYSTORE_PASSWORD`) 저장소에 올리지 않는다. 만드는 법 `android/README.md`
 - `src/autotrade/lots.py` — #22(탈락)·#23(통과, 약함) 덩이 매수·익절·손절·추적 손절 계산(백테스트). `scripts/exp23_adaptive.py`. 자료는 `scripts/exp22_lots.py` 가 `data/cache/exp22/`에 받는다
 - `src/autotrade/arb.py`·`scripts/obs_arbitrage.py` — 국내 거래소 차익 틈 관찰·모의 체결(웹소켓, 주문 없음, 컴퓨터에서 직접 돌리는 것만). `python scripts/obs_arbitrage.py run --minutes 60`. 서버 관찰과 `/arb` 화면은 2026-12-31에 삭제: 작은 서버가 호가를 못 따라가 서버의 `arb.db` 기록은 판단에 쓰지 않는다
 - `src/autotrade/public_rules.py`·`scripts/exp24_public.py` — #24~#27 공개 자동매매 규칙 4개(변동성 돌파 등) 검증, 넷 다 탈락

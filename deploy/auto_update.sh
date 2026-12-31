@@ -51,7 +51,7 @@ main() {
   [ "$(cat "$BAD" 2>/dev/null)" != "$new" ] || exit 0
 
   echo "새 코드: ${old:0:7} → ${new:0:7}"
-  if git -C "$DIR" diff --quiet "$old" "$new" -- . ':!docs' ':!tests' ':!deploy' ':!*.md'; then
+  if git -C "$DIR" diff --quiet "$old" "$new" -- . ':!docs' ':!tests' ':!deploy' ':!android' ':!*.md'; then
     use_commit "$new" && echo "문서·테스트·설치 파일만 바뀌어 다시 켜지 않음"
     exit
   fi
