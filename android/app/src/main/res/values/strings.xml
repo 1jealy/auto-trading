@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">코인 모니터</string>
-    <string name="offline">서버에 연결하지 못했습니다.\n인터넷 연결을 확인하거나 잠시 뒤 다시 시도합니다.</string>
+    <string name="offline">화면을 열지 못했습니다.\n인터넷 연결을 확인한 뒤\n다시 시도해 주십시오.</string>
     <string name="retry">다시 시도</string>
     <string name="change">주소 변경</string>
     <string name="ask">서버 주소</string>

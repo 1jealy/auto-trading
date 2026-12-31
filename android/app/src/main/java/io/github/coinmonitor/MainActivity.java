@@ -10,13 +10,16 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -38,14 +41,17 @@ public final class MainActivity extends Activity {
     private WebView web;
     private LinearLayout offline;
     private String server;
+    private int page;  // 지금 화면 바탕색
     private boolean failed;
+    private boolean shown;
+    private long lastGone = -60_000;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         root = new FrameLayout(this);
-        web = new WebView(this);
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        page = getColor(R.color.page);
+        web = makeWeb();
         root.addView(offline = offlineView(), new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         root.setOnApplyWindowInsetsListener((v, in) -> {  // 상태 표시줄·아래 막대·키보드에 가리지 않게
@@ -58,8 +64,25 @@ public final class MainActivity extends Activity {
             return in.consumeSystemWindowInsets();
         });
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
-        paint(getColor(R.color.page));
+        if (Build.VERSION.SDK_INT >= 28) {  // 카메라 구멍 옆이 검게 남지 않게
+            WindowManager.LayoutParams w = getWindow().getAttributes();
+            w.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(w);
+        }
+        paint(page);
 
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+
+        String saved = getPreferences(MODE_PRIVATE).getString("server", null);
+        server = Address.clean(saved != null ? saved : BuildConfig.SERVER_URL);
+        if (server == null) ask(); else open();
+    }
+
+    private WebView makeWeb() {
+        WebView web = new WebView(this);
+        root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));  // 연결 안내보다 뒤
+        web.setBackgroundColor(page);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);  // 밝기 선택 저장
@@ -72,11 +95,7 @@ public final class MainActivity extends Activity {
             if (e.getAction() == MotionEvent.ACTION_UP) v.postDelayed(this::matchColor, 350);
             return false;
         });
-        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
-
-        String saved = getPreferences(MODE_PRIVATE).getString("server", null);
-        server = Address.clean(saved != null ? saved : BuildConfig.SERVER_URL);
-        if (server == null) ask(); else open();
+        return web;
     }
 
     private void open() {
@@ -139,6 +158,7 @@ public final class MainActivity extends Activity {
 
     /** 상태 표시줄 뒤를 화면 바탕색으로 칠하고, 아이콘이 보이게 밝기를 맞춘다. */
     private void paint(int color) {
+        page = color;
         root.setBackgroundColor(color);
         web.setBackgroundColor(color);
         boolean light = Color.luminance(color) > 0.5f;
@@ -171,6 +191,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        shown = false;
         CookieManager.getInstance().flush();  // 로그인 유지
         web.onPause();  // 안 볼 때는 시세를 새로 받지 않음
     }
@@ -178,6 +199,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        shown = true;
         web.onResume();
         if (failed) retry();
     }
@@ -211,6 +233,20 @@ public final class MainActivity extends Activity {
         @Override
         public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse p) {
             if (r.isForMainFrame() && p.getStatusCode() >= 500) fail();  // 서버가 다시 켜지는 중
+        }
+
+        /** 화면을 그리는 부품이 죽거나 메모리 부족으로 정리됐을 때. 처리하지 않으면 앱까지 꺼진다. */
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            root.removeView(v);
+            v.destroy();
+            if (v != web || isFinishing()) return true;
+            web = makeWeb();
+            long now = SystemClock.elapsedRealtime();
+            boolean again = now - lastGone < 60_000;  // 1분 안에 또 죽으면 되풀이하지 않고 안내를 보인다
+            lastGone = now;
+            if (shown && !again) open(); else fail();  // 뒤에 있을 때 정리됐으면 돌아올 때(onResume) 다시 연다
+            return true;
         }
 
         private void fail() {
