@@ -81,6 +81,7 @@ curl -fsSL https://raw.githubusercontent.com/1jealy/auto-trading/main/deploy/ins
 2. 링크가 나오면 휴대폰이나 컴퓨터에서 열어 허용하고, 받은 코드를 서버 창에 붙여 넣습니다.
 3. `sk-ant-oat`로 시작하는 토큰이 나오면 복사해 붙여 넣고 엔터를 두 번 누릅니다. 붙여 넣은 글자는 보이지 않습니다.
    **토큰은 비밀번호와 같습니다. 채팅·커밋에 붙여 넣지 않습니다.** 시험 호출에 성공해야 서버의 `.env`에 저장됩니다.
+   이 단계만 실패했으면 로그인부터 다시 할 필요 없이 `bash ~/auto-trading/deploy/news_setup.sh token`으로 토큰만 다시 넣습니다.
 4. 확인: '뉴스' 화면의 **LLM 판독** 숫자가 늘면 정상입니다. 오류가 나면 같은 화면에 빨간 줄로 나옵니다.
 
 - 토큰은 1년 동안 씁니다. 바꾸려면 같은 명령을 다시 실행하고, 멈추려면 `bash ~/auto-trading/deploy/news_setup.sh off`.

@@ -146,8 +146,10 @@ def test_setup_script_saves_the_token_only_after_a_good_call(tmp_path):
     env_file = box / ".env"
     env_file.write_text("DART_API_KEY=keep")  # 마지막 줄바꿈 없음
     good = "sk-ant-oat01-" + "A" * 95
+    good_file = tmp_path / "good"  # 시험 호출이 받아 주는 토큰
+    good_file.write_text(good)
     fakes = {"sudo": 'exec "$@"', "systemctl": f'echo "$@" >> "{log}"', "claude": f'echo "claude $@" >> "{log}"',
-             "py": f'echo "$@" >> "{log}"; [ "$CLAUDE_CODE_OAUTH_TOKEN" = "{good}" ]'}
+             "py": f'echo "$@" >> "{log}"; [ "$CLAUDE_CODE_OAUTH_TOKEN" = "$(cat "{good_file}")" ]'}
     for name, body in fakes.items():
         (bin_ / name).write_text("#!/usr/bin/env bash\n" + body + "\n")
         (bin_ / name).chmod(0o755)
@@ -167,6 +169,13 @@ def test_setup_script_saves_the_token_only_after_a_good_call(tmp_path):
     assert env_file.stat().st_mode & 0o077 == 0
     assert good not in r.stdout + r.stderr + log.read_text()
     assert unit.read_text().count(f"EnvironmentFile=-{env_file}") == 1 and "restart coin-monitor" in log.read_text()
+
+    # 창을 오갈 때 터미널이 보내는 신호(ESC[O, ESC[I)와 붙여넣기 표시가 섞여도, 로그인을 건너뛰어도(token) 된다
+    good2 = "sk-ant-oat01-" + "C" * 95
+    good_file.write_text(good2)
+    r = run(f"\x1b[O\x1b[I\x1b[200~export CLAUDE_CODE_OAUTH_TOKEN={good2[:50]}\x1b[O\n{good2[50:]}\x1b[201~\n\x1b[O\n", "token")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert env_file.read_text() == f"DART_API_KEY=keep\nCLAUDE_CODE_OAUTH_TOKEN={good2}\n" and "2/4" not in r.stdout
 
     assert run("", "off").returncode == 0 and env_file.read_text() == "DART_API_KEY=keep\n"
     assert [p.name for p in box.iterdir()] == [".env"]
