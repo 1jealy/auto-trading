@@ -1,0 +1,7 @@
+# Orca(여러 코딩 에이전트를 한 화면에서 돌리는 앱)가 새 작업 폴더를 만들 때 실행하는 준비. 윈도우 cmd 문법.
+# .env(한투 키)와 data/(모의 투자 기록)는 일부러 복사·연결하지 않는다: 시험은 둘 다 없어도 돈다.
+scripts:
+  setup: |
+    python -m venv .venv
+    .venv\Scripts\python.exe -m pip install -q -e ".[dev]"
+setupAgentStartupPolicy: wait-for-setup
